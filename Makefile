@@ -30,7 +30,7 @@ verify: ## Check the server's answers for the loaded data
 
 test: ## Run the tests, each in its own temporary database
 	docker compose up -d --wait postgres
-	TEST_DATABASE_URL=$(DB_URL) go test -race ./...
+	TEST_DATABASE_URL=$(DB_URL) go test -count=1 -race ./...
 
 check: ## Check formatting and run vet
 	test -z "$$(gofmt -l .)"
