@@ -235,6 +235,11 @@ func TestTimeoutStopsTheQueryInPostgres(t *testing.T) {
 	}
 	// pgx asks Postgres to stop the query in the background.
 	for running, start := -1, time.Now(); running != 0; time.Sleep(10 * time.Millisecond) {
+		// Inside a transaction, Postgres repeats its first answer about activity
+		// until told to look again.
+		if _, err := tx.Exec(t.Context(), "SELECT pg_stat_clear_snapshot()"); err != nil {
+			t.Fatal(err)
+		}
 		err := tx.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid()`).Scan(&running)
 		if err != nil {
