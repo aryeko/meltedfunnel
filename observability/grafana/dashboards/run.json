@@ -950,11 +950,17 @@
         "step": "1s",
         "titleFormat": "{{run}}",
         "textFormat": "Benchmark run",
-        "tagKeys": ""
+        "tagKeys": "",
+        "filter": {
+          "exclude": true,
+          "ids": [
+            21
+          ]
+        }
       },
       {
         "name": "Benchmark stages",
-        "enable": true,
+        "enable": false,
         "iconColor": "blue",
         "datasource": {
           "type": "prometheus",
@@ -964,7 +970,13 @@
         "step": "1s",
         "titleFormat": "{{stage}}",
         "textFormat": "{{run}}",
-        "tagKeys": ""
+        "tagKeys": "",
+        "filter": {
+          "exclude": true,
+          "ids": [
+            21
+          ]
+        }
       }
     ]
   }
