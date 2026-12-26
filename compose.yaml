@@ -38,8 +38,9 @@ services:
     environment:
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
       POOL_SIZE: "16"
-      # Creates one project on first start. Its write token is sent with events.
+      # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
+      DEV_PROJECT_READ_KEY: mf_dev_read_key
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:9464:9464" # metrics and Go profiles

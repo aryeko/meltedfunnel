@@ -6,18 +6,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
+	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
 )
 
 const (
@@ -35,47 +33,23 @@ type env struct {
 // setup gives each test its own empty database.
 func setup(t *testing.T) env {
 	t.Helper()
-	base := os.Getenv("TEST_DATABASE_URL")
-	if base == "" {
-		t.Skip("TEST_DATABASE_URL is not set; run make test")
-	}
 	ctx := t.Context()
-	admin, err := pgx.Connect(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := "test_" + strings.ReplaceAll(uuid.New().String(), "-", "")
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
-			t.Errorf("drop test database: %v", err)
-		}
-		admin.Close(ctx)
-	})
-	u, err := url.Parse(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = name
+	url := postgrestest.NewDatabase(t)
 
 	m := metrics.New()
-	store, err := postgres.Open(ctx, u.String(), 2, m)
+	store, err := postgres.Open(ctx, url, 2, m)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
-	if err := store.EnsureProject(ctx, "Test", token); err != nil {
+	if err := store.EnsureProject(ctx, "Test", token, "test_read_key"); err != nil {
 		t.Fatal(err)
 	}
 	handler, err := capture.NewHandler(ctx, store, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := pgx.Connect(ctx, u.String())
+	db, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}

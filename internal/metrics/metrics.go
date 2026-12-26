@@ -19,6 +19,17 @@ const (
 	StageInsert   = "insert"   // one insert and its commit, once per event
 )
 
+// StageExecute is running a query and reading its rows. It follows StageAcquire.
+const StageExecute = "execute"
+
+// Queries the server can run.
+const (
+	QueryTrend       = "trend"
+	QueryUniqueUsers = "unique_users"
+	QueryBreakdown   = "breakdown"
+	QueryTimeline    = "timeline"
+)
+
 // Metrics holds the server's collectors in their own registry.
 type Metrics struct {
 	registry *prometheus.Registry
@@ -26,6 +37,7 @@ type Metrics struct {
 	inFlight prometheus.Gauge
 	stages   *prometheus.HistogramVec
 	events   *prometheus.CounterVec
+	queries  *prometheus.HistogramVec
 }
 
 // New creates and registers the collectors.
@@ -40,8 +52,10 @@ func New() *Metrics {
 			"Time spent in each stage of a capture request.", "stage"),
 		events: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mf_capture_events_total", Help: "Events received, by result."}, []string{"result"}),
+		queries: histogram("mf_query_stage_duration_seconds",
+			"Time spent in each stage of a query.", "query", "stage"),
 	}
-	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events,
+	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.queries,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -61,6 +75,11 @@ func (m *Metrics) Handler() http.Handler {
 // ObserveStage records the time since start.
 func (m *Metrics) ObserveStage(stage string, start time.Time) {
 	m.stages.WithLabelValues(stage).Observe(time.Since(start).Seconds())
+}
+
+// ObserveQuery records the time since start for one stage of a query.
+func (m *Metrics) ObserveQuery(query, stage string, start time.Time) {
+	m.queries.WithLabelValues(query, stage).Observe(time.Since(start).Seconds())
 }
 
 // CountEvent records the result of one event.
