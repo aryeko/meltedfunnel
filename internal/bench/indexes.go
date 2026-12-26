@@ -16,7 +16,10 @@ import (
 var candidates = map[string]string{
 	"trend":        "(project_id, event, timestamp)",
 	"unique_users": "(project_id, timestamp) INCLUDE (distinct_id)",
-	"timeline":     "(project_id, distinct_id, timestamp, uuid)",
+	// Holds the rows in the order that counting distinct users per week needs, so
+	// the query does not have to sort. The expression must match the query's.
+	"unique_users_sorted": "(project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp)",
+	"timeline":            "(project_id, distinct_id, timestamp, uuid)",
 }
 
 // IndexNames are the candidate indexes that Load accepts.

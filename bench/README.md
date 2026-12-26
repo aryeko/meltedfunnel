@@ -36,6 +36,7 @@ runs that used the same `START`: the skipped stages would have added events to t
 |---|---|
 | `trend` | `(project_id, event, timestamp)` |
 | `unique_users` | `(project_id, timestamp) INCLUDE (distinct_id)` |
+| `unique_users_sorted` | `(project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp)` |
 | `timeline` | `(project_id, distinct_id, timestamp, uuid)` |
 
 Each load removes the candidates it was not asked for. They are created before the rows,
