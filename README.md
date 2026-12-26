@@ -85,6 +85,22 @@ mounts the Docker socket, so use it only on your own machine.
 For benchmarks, give Docker about 20 GB of memory: Postgres alone
 may use 8 GB.
 
+## Load benchmark data
+
+```bash
+make load EVENTS=1000000
+```
+
+This fills the events table with generated data: 20 projects over 90 days, where a few
+projects, users and event names have most of the events. The same `SEED` and `EVENTS`
+always give the same events.
+
+It then runs 260 queries over HTTP and compares each answer with one worked out while
+generating, without SQL. `make verify` repeats that check.
+
+If the table already has events, `make load` stops. Add `REPLACE=1` to delete them
+all first.
+
 ## Develop it
 
 You need Go 1.27 or later. `make test` runs the tests against the Postgres

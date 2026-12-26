@@ -34,7 +34,7 @@ services:
     mem_limit: 8g
 
   server:
-    build: .
+    build: { context: ., target: server }
     environment:
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
       POOL_SIZE: "16"
@@ -44,6 +44,21 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:9464:9464" # metrics and Go profiles
+    depends_on:
+      postgres: { condition: service_healthy }
+    cpus: 4
+    mem_limit: 2g
+
+  # Loads benchmark data and checks answers. Runs only when asked: make load.
+  bench:
+    profiles: [bench]
+    build: { context: ., target: bench }
+    environment:
+      DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
+      SERVER_URL: http://server:8000
+      DATASET_FILE: /data/dataset.json
+    volumes:
+      - bench-data:/data
     depends_on:
       postgres: { condition: service_healthy }
     cpus: 4
@@ -93,6 +108,7 @@ services:
     mem_limit: 512m
 
 volumes:
+  bench-data:
   postgres-data:
   prometheus-data:
   grafana-data:
