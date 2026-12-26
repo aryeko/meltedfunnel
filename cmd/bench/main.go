@@ -1,4 +1,4 @@
-// Command bench loads benchmark data and checks the server's answers against it.
+// Command bench loads benchmark data, checks the server's answers and measures it.
 package main
 
 import (
@@ -10,17 +10,23 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/bench"
 )
 
 const usage = `usage:
-  bench load -events <count> [-seed <n>] [-replace]   fill the events table
-  bench verify                                        check the server's answers
+  bench load -events <count> [-seed <n>] [-replace]    fill the events table
+  bench verify                                         check the server's answers
+  bench ingest [-start <n>] [-max <n>] [-batch <n>]    double the event rate until it fails
+  bench warm                                           time each query, data cached
+  bench cold -query <name>                             time one query once
+  bench mixed -rate <n> [-clients 1,4,16]              queries while events arrive
 
-Both use DATASET_FILE, which holds the queries and their expected answers. load
-needs DATABASE_URL and verify needs SERVER_URL. Restart the server after the first
-load, because it reads the projects when it starts.
+Use bench/run.sh for a real run: it also reloads the data and empties the caches.
 `
 
 func main() {
@@ -44,7 +50,78 @@ func run(ctx context.Context, args []string) error {
 	case "verify":
 		return verify(ctx, file)
 	}
-	return fmt.Errorf("unknown command %q", args[0])
+	return measure(ctx, file, args[0], args[1:])
+}
+
+func measure(ctx context.Context, file, command string, args []string) error {
+	flags := flag.NewFlagSet(command, flag.ExitOnError)
+	stage := flags.Duration("stage", time.Minute, "length of each stage")
+	start := flags.Int("start", 100, "first rate, in events per second")
+	maxRate := flags.Int("max", 409_600, "highest rate, in events per second")
+	batch := flags.Int("batch", 1, "events in each request")
+	rate := flags.Int("rate", 0, "events per second for a mixed run")
+	clients := flags.String("clients", "1,4,16", "query clients for each stage of a mixed run")
+	name := flags.String("query", "", "query for a cold run: "+strings.Join(bench.QueryNames, ", "))
+	flags.Parse(args)
+
+	d, err := readDataset(file)
+	if err != nil {
+		return err
+	}
+	r := &bench.Runner{
+		DatabaseURL:   os.Getenv("DATABASE_URL"),
+		ServerURL:     os.Getenv("SERVER_URL"),
+		PrometheusURL: os.Getenv("PROMETHEUS_URL"),
+		MetricsAddr:   ":9467",
+		ResultsDir:    filepath.Join(filepath.Dir(file), "results"),
+		Dataset:       d,
+		Commit:        os.Getenv("GIT_COMMIT"),
+		Host:          os.Getenv("HOST_INFO"),
+	}
+	var report *bench.Report
+	switch command {
+	case "ingest":
+		if *start < 1 || *batch < 1 {
+			return errors.New("-start and -batch must be at least 1")
+		}
+		report, err = r.Ramp(ctx, *start, *maxRate, *batch, *stage)
+	case "warm":
+		report, err = r.Warm(ctx)
+	case "cold":
+		report, err = r.Cold(ctx, *name)
+	case "mixed":
+		var counts []int
+		for c := range strings.SplitSeq(*clients, ",") {
+			n, err := strconv.Atoi(c)
+			if err != nil || n < 1 {
+				return errors.New("-clients must be numbers from 1, such as 1,4,16")
+			}
+			counts = append(counts, n)
+		}
+		if *rate < 1 {
+			return errors.New("-rate is required: half of what the ingest run held")
+		}
+		report, err = r.Mixed(ctx, *rate, counts, *stage)
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		return fmt.Errorf("unknown command %q", command)
+	}
+	if report != nil && command == "ingest" {
+		fmt.Printf("held %d events/s, limit found: %t\n", report.HeldRate, report.LimitFound)
+	}
+	return err
+}
+
+func readDataset(file string) (*bench.Dataset, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("%w; run bench load first", err)
+	}
+	var d bench.Dataset
+	if err := json.Unmarshal(data, &d); err != nil {
+		return nil, fmt.Errorf("read %s: %w", file, err)
+	}
+	return &d, nil
 }
 
 func load(ctx context.Context, file string, args []string) error {
@@ -76,13 +153,9 @@ func load(ctx context.Context, file string, args []string) error {
 }
 
 func verify(ctx context.Context, file string) error {
-	data, err := os.ReadFile(file)
+	d, err := readDataset(file)
 	if err != nil {
 		return err
-	}
-	var d bench.Dataset
-	if err := json.Unmarshal(data, &d); err != nil {
-		return fmt.Errorf("read %s: %w", file, err)
 	}
 	if err := bench.Verify(ctx, os.Getenv("SERVER_URL"), d.Checks); err != nil {
 		return err

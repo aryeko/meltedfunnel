@@ -3,8 +3,8 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** step 0, in progress. Events can be stored and queried. The benchmark and
-the dashboard for end users do not exist yet.
+**Status:** step 0, in progress. Events can be stored and queried, and the benchmark is
+ready. No results have been published yet. The dashboard for end users comes later.
 
 ## Run it
 
@@ -100,6 +100,8 @@ generating, without SQL. `make verify` repeats that check.
 
 If the table already has events, `make load` stops. Add `REPLACE=1` to delete them
 all first.
+
+To measure the system, see [bench/README.md](bench/README.md).
 
 ## Develop it
 

@@ -25,7 +25,8 @@ type ValueCount struct {
 	Count int64
 }
 
-const eventsPerDay = `
+// EventsPerDaySQL and the other three are exported for the benchmark to explain.
+const EventsPerDaySQL = `
 SELECT date_trunc('day', timestamp, 'UTC') AS bucket, count(*)
 FROM events
 WHERE project_id = $1 AND event = $2 AND timestamp >= $3 AND timestamp < $4
@@ -33,11 +34,11 @@ GROUP BY bucket ORDER BY bucket`
 
 // EventsPerDay counts events with one name, from <= timestamp < to.
 func (s *Store) EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time) ([]Bucket, error) {
-	return collect(ctx, s, metrics.QueryTrend, pgx.RowToStructByPos[Bucket], eventsPerDay,
+	return collect(ctx, s, metrics.QueryTrend, pgx.RowToStructByPos[Bucket], EventsPerDaySQL,
 		projectID, event, from, to)
 }
 
-const usersPerWeek = `
+const UsersPerWeekSQL = `
 SELECT date_trunc('week', timestamp, 'UTC') AS bucket, count(DISTINCT distinct_id)
 FROM events
 WHERE project_id = $1 AND timestamp >= $2 AND timestamp < $3
@@ -46,13 +47,13 @@ GROUP BY bucket ORDER BY bucket`
 // UsersPerWeek counts users with any event, from <= timestamp < to. Weeks start
 // on Monday.
 func (s *Store) UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time) ([]Bucket, error) {
-	return collect(ctx, s, metrics.QueryUniqueUsers, pgx.RowToStructByPos[Bucket], usersPerWeek,
+	return collect(ctx, s, metrics.QueryUniqueUsers, pgx.RowToStructByPos[Bucket], UsersPerWeekSQL,
 		projectID, from, to)
 }
 
 // Ties are ordered by bytes, so the answer does not depend on the database's
 // collation.
-const topValues = `
+const TopValuesSQL = `
 SELECT value, total FROM (
     SELECT coalesce(nullif(properties->>$5::text, ''), $6::text) AS value, count(*) AS total
     FROM events
@@ -64,11 +65,11 @@ ORDER BY total DESC, value COLLATE "C" LIMIT $7`
 // TopValues returns the most common values of a property among events with one
 // name, from <= timestamp < to.
 func (s *Store) TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, limit int) ([]ValueCount, error) {
-	return collect(ctx, s, metrics.QueryBreakdown, pgx.RowToStructByPos[ValueCount], topValues,
+	return collect(ctx, s, metrics.QueryBreakdown, pgx.RowToStructByPos[ValueCount], TopValuesSQL,
 		projectID, event, from, to, property, NoValue, limit)
 }
 
-const userTimeline = `
+const UserTimelineSQL = `
 SELECT uuid, event, timestamp, properties
 FROM events
 WHERE project_id = $1 AND distinct_id = $2 AND timestamp > $3 AND timestamp < $4
@@ -81,7 +82,7 @@ func (s *Store) UserTimeline(ctx context.Context, projectID int64, distinctID st
 		err := row.Scan((*[16]byte)(&e.UUID), &e.Name, &e.Timestamp, &e.Properties)
 		return e, err
 	}
-	return collect(ctx, s, metrics.QueryTimeline, scan, userTimeline,
+	return collect(ctx, s, metrics.QueryTimeline, scan, UserTimelineSQL,
 		projectID, distinctID, after, before, limit)
 }
 

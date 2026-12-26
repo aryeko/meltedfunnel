@@ -25,8 +25,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Events by result",
-      "description": "Events per second, as the server answered them.",
+      "title": "Events per second",
+      "description": "Events the server answered, by result, and the rate the benchmark is trying to send.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -67,6 +67,11 @@
           "refId": "A",
           "expr": "sum by (result) (rate(mf_capture_events_total[$__rate_interval]))",
           "legendFormat": "{{result}}"
+        },
+        {
+          "refId": "B",
+          "expr": "mf_bench_target_events_per_second",
+          "legendFormat": "target"
         }
       ],
       "id": 2
@@ -139,8 +144,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Capture request time",
-      "description": "Server side. The benchmark reports what a client sees.",
+      "title": "Capture latency",
+      "description": "The client side comes from the benchmark and counts from when a request should have been sent, so it includes queueing.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -180,12 +185,22 @@
         {
           "refId": "A",
           "expr": "histogram_quantile(0.5, sum(rate(mf_http_request_duration_seconds{route=\"capture\"}[$__rate_interval])))",
-          "legendFormat": "p50"
+          "legendFormat": "server p50"
         },
         {
           "refId": "B",
           "expr": "histogram_quantile(0.99, sum(rate(mf_http_request_duration_seconds{route=\"capture\"}[$__rate_interval])))",
-          "legendFormat": "p99"
+          "legendFormat": "server p99"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.5, sum(rate(mf_bench_latency_seconds{request=\"capture\"}[$__rate_interval])))",
+          "legendFormat": "client p50"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum(rate(mf_bench_latency_seconds{request=\"capture\"}[$__rate_interval])))",
+          "legendFormat": "client p99"
         }
       ],
       "id": 5
@@ -854,5 +869,23 @@
       "id": 19,
       "interval": "5s"
     }
-  ]
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "Benchmark stages",
+        "enable": true,
+        "iconColor": "blue",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "expr": "mf_bench_stage",
+        "step": "1s",
+        "titleFormat": "{{stage}}",
+        "textFormat": "{{run}}",
+        "tagKeys": ""
+      }
+    ]
+  }
 }
