@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 run=${1:-}
 EVENTS=${EVENTS:-1000000}
 SEED=${SEED:-1}
+INDEXES=${INDEXES:-}
 REPEATS=${REPEATS:-3}
 STAGE=${STAGE:-60s}
 MONITORING=${MONITORING:-1}
@@ -123,7 +124,7 @@ esac
 replace=
 [[ ${REPLACE:-} == 1 ]] && replace=-replace
 load() {
-  bench load -events "$EVENTS" -seed "$SEED" $replace
+  bench load -events "$EVENTS" -seed "$SEED" -indexes "$INDEXES" $replace
   replace=-replace
   docker compose restart server
   bench verify

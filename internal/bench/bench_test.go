@@ -3,6 +3,7 @@ package bench_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,11 +34,19 @@ func TestSameSeedGivesTheSameEvents(t *testing.T) {
 	}
 }
 
+func singles(names []string) [][]string {
+	var sets [][]string
+	for _, name := range names {
+		sets = append(sets, []string{name})
+	}
+	return sets
+}
+
 func TestAnswersMatchTheServer(t *testing.T) {
 	ctx := t.Context()
 	url := postgrestest.NewDatabase(t)
-	load := func(replace bool) (*bench.Dataset, error) {
-		return bench.Load(ctx, url, 1, 50_000, replace, func(int) {})
+	load := func(replace bool, indexes ...string) (*bench.Dataset, error) {
+		return bench.Load(ctx, url, 1, 50_000, indexes, replace, func(int) {})
 	}
 	dataset, err := load(false)
 	if err != nil {
@@ -69,6 +78,30 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	t.Cleanup(server.Close)
 	if err := bench.Verify(ctx, server.URL, dataset.Checks); err != nil {
 		t.Fatal(err)
+	}
+
+	// No index may change an answer, and each load must leave only its own indexes.
+	if _, err := load(true, "no_such_index"); err == nil {
+		t.Error("an unknown index was accepted")
+	}
+	for _, indexes := range append([][]string{bench.IndexNames(), nil}, singles(bench.IndexNames())...) {
+		d, err := load(true, indexes...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, index := range d.Indexes {
+			got = append(got, strings.TrimPrefix(index.Name, "candidate_"))
+		}
+		if !slices.Equal(got, indexes) {
+			t.Errorf("table has indexes %v, want %v", got, indexes)
+		}
+		if d.TableBytes != dataset.TableBytes {
+			t.Errorf("indexes %v changed the table size from %d to %d", indexes, dataset.TableBytes, d.TableBytes)
+		}
+		if err := bench.Verify(ctx, server.URL, d.Checks); err != nil {
+			t.Errorf("with indexes %v: %v", indexes, err)
+		}
 	}
 
 	// Losing one event must be noticed.

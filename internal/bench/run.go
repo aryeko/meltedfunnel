@@ -56,6 +56,7 @@ type Report struct {
 	Digest        string            `json:"digest"`
 	Postgres      string            `json:"postgres"`
 	Settings      map[string]string `json:"postgres_settings"` // those not at their default
+	Indexes       []Index           `json:"indexes"`           // on the events table, when the run started
 
 	// Network times requests that the server answers without the database, sent one
 	// at a time before the run. It is the part of every latency that is not work.
@@ -267,7 +268,8 @@ func (r *Runner) countEvents(ctx context.Context) (n int, err error) {
 	return n, err
 }
 
-// describePostgres records the version and the settings that were changed.
+// describePostgres records the version, the settings that were changed and the
+// indexes on the events table.
 func (r *Runner) describePostgres(ctx context.Context) error {
 	conn, err := pgx.Connect(ctx, r.DatabaseURL)
 	if err != nil {
@@ -288,6 +290,10 @@ func (r *Runner) describePostgres(ctx context.Context) error {
 		r.report.Settings[name] = value
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	r.report.Indexes, err = readIndexes(ctx, conn)
 	return err
 }
 

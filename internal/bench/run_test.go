@@ -145,7 +145,7 @@ func TestTooFewQuerySamplesFail(t *testing.T) {
 func TestRunsAgainstTheServer(t *testing.T) {
 	ctx := t.Context()
 	url := postgrestest.NewDatabase(t)
-	dataset, err := Load(ctx, url, 1, 20_000, false, func(int) {})
+	dataset, err := Load(ctx, url, 1, 20_000, []string{"timeline"}, false, func(int) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +184,9 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	warm, err := r.Warm(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(warm.Indexes) != 1 || warm.Indexes[0].Name != "candidate_timeline" || warm.Indexes[0].Bytes == 0 {
+		t.Errorf("report has indexes %+v, want only candidate_timeline", warm.Indexes)
 	}
 	if ramp.Network.Samples != networkSamples {
 		t.Errorf("network check has %d samples", ramp.Network.Samples)
