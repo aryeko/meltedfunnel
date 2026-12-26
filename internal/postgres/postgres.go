@@ -2,11 +2,14 @@
 package postgres
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -110,10 +113,17 @@ func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte
 // One statement for any number of events, so Postgres prepares it only once.
 const insertEvents = `
 INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
-SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::uuid[], $5::text[], $6::text[], $7::jsonb[])`
+SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::uuid[], $5::text[], $6::text[], $7::jsonb[])
+ON CONFLICT (project_id, uuid) DO NOTHING`
 
-// InsertBatch stores all of the events in one transaction, or none of them.
+// InsertBatch stores all of the events in one transaction, or none of them. An event
+// that is already stored is skipped, which is not an error. It reorders the slice.
 func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
+	// Two batches can hold the same events. Inserting in one fixed order keeps them
+	// from each waiting for an event that the other has inserted.
+	slices.SortFunc(events, func(a, b *Event) int {
+		return cmp.Or(cmp.Compare(a.ProjectID, b.ProjectID), bytes.Compare(a.UUID[:], b.UUID[:]))
+	})
 	n := len(events)
 	projects, uuids := make([]int64, n), make([]pgtype.UUID, n)
 	timestamps, received := make([]time.Time, n), make([]time.Time, n)
@@ -132,9 +142,13 @@ func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 	}
 	defer conn.Release()
 	start = time.Now()
-	_, err = conn.Exec(ctx, insertEvents, projects, timestamps, received, uuids, names, distinctIDs, properties)
+	tag, err := conn.Exec(ctx, insertEvents, projects, timestamps, received, uuids, names, distinctIDs, properties)
 	s.metrics.ObserveStage(metrics.StageInsert, start)
-	return classify(err)
+	if err != nil {
+		return classify(err)
+	}
+	s.metrics.CountDuplicates(n - int(tag.RowsAffected()))
+	return nil
 }
 
 // classify marks errors caused by the event's own data: SQLSTATE class 22 (data

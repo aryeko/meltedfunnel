@@ -91,7 +91,9 @@ func TestAnswersMatchTheServer(t *testing.T) {
 		}
 		var got []string
 		for _, index := range d.Indexes {
-			got = append(got, strings.TrimPrefix(index.Name, "candidate_"))
+			if name, ok := strings.CutPrefix(index.Name, "candidate_"); ok {
+				got = append(got, name)
+			}
 		}
 		if !slices.Equal(got, indexes) {
 			t.Errorf("table has indexes %v, want %v", got, indexes)

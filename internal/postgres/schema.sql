@@ -5,8 +5,6 @@ CREATE TABLE IF NOT EXISTS projects (
     read_key_hash bytea  NOT NULL UNIQUE  -- runs queries
 );
 
--- Step 0 has no index on purpose, not even a primary key: the baseline that
--- step 1 is measured against. A retried event is therefore stored twice.
 CREATE TABLE IF NOT EXISTS events (
     project_id  bigint      NOT NULL,
     timestamp   timestamptz NOT NULL,
@@ -16,3 +14,6 @@ CREATE TABLE IF NOT EXISTS events (
     distinct_id text        NOT NULL,
     properties  jsonb       NOT NULL
 );
+
+-- Makes a retry safe: an event whose uuid the project already has is skipped.
+CREATE UNIQUE INDEX IF NOT EXISTS events_project_uuid ON events (project_id, uuid);

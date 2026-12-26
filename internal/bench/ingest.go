@@ -38,8 +38,14 @@ type IngestStage struct {
 	OK              int       `json:"ok"`
 	// Unsent events were still waiting for a free connection when the stage ended.
 	// Their latency counts as the time they had waited by then.
-	Unsent        int     `json:"unsent"`
-	Latency       Latency `json:"latency"`
+	Unsent  int     `json:"unsent"`
+	Latency Latency `json:"latency"`
+	// Repeated events were sent a second time. The other two count each event once:
+	// those the server acknowledged at least once, and those that were sent.
+	Repeated     int `json:"repeated,omitzero"`
+	Acknowledged int `json:"acknowledged"`
+	Sent         int `json:"sent"`
+
 	GeneratorLag  Latency `json:"generator_lag"` // how late requests were handed over
 	GeneratorCPUs float64 `json:"generator_cpus"`
 	// Failed holds the parts of the failure rule that were broken.
@@ -115,9 +121,15 @@ func (r *Runner) ingest(ctx context.Context, name string, rate, batch int, lengt
 	prepared := make(chan request, preparedRequests)
 	go func() {
 		defer close(prepared)
-		for range n {
+		recent := make([]request, max(r.RepeatEvery, 1))
+		for i := range n {
+			q := recent[original(i, r.RepeatEvery)%len(recent)]
+			if original(i, r.RepeatEvery) == i {
+				q = r.source.next(batch)
+			}
+			recent[i%len(recent)] = q
 			select {
-			case prepared <- r.source.next(batch):
+			case prepared <- q:
 			case <-ctx.Done():
 				return
 			}
@@ -176,19 +188,40 @@ func (r *Runner) ingest(ctx context.Context, name string, rate, batch int, lengt
 		return IngestStage{}, err
 	}
 
-	stage := judge(samples, batch, length)
+	stage := judge(samples, batch, r.RepeatEvery, length)
 	stage.Name, stage.Started, stage.TargetRate = name, start.UTC(), rate
 	stage.GeneratorCPUs = (cpuTime() - cpu).Seconds() / time.Since(start).Seconds()
 	return stage, r.saveSamples(name, samples)
 }
 
+// original returns which request the i-th one is a copy of, or i if it is new. Every
+// repeatEvery-th request copies a recent one, as a client does that got no answer.
+func original(i, repeatEvery int) int {
+	if repeatEvery < 2 || i < repeatEvery || i%repeatEvery != 0 {
+		return i
+	}
+	return i - 1 - i/repeatEvery%(repeatEvery-1)
+}
+
 // judge applies the failure rule.
-func judge(samples []sample, batch int, length time.Duration) IngestStage {
+func judge(samples []sample, batch, repeatEvery int, length time.Duration) IngestStage {
 	s := IngestStage{Seconds: length.Seconds(), Events: len(samples) * batch, Failed: []string{}}
 	latencies := make([]time.Duration, len(samples))
 	lags := make([]time.Duration, len(samples))
 	inTime := 0
+	acknowledged := make([]int, len(samples)) // for each new request, the most events that were ok
+	sent := make([]bool, len(samples))
 	for i, x := range samples {
+		first := original(i, repeatEvery)
+		if first != i && !x.unsent {
+			s.Repeated += batch
+		}
+		if !x.unsent && !sent[first] {
+			sent[first] = true
+			s.Sent += batch
+		}
+		s.Acknowledged += max(0, x.ok-acknowledged[first])
+		acknowledged[first] = max(x.ok, acknowledged[first])
 		latencies[i], lags[i] = x.latency, x.lag
 		s.OK += x.ok
 		if x.unsent {
