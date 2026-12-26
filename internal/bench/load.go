@@ -1,0 +1,111 @@
+package bench
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/aryeko/meltedfunnel/internal/metrics"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+)
+
+// maxEvents keeps each event's slice of time at least 1 ms wide.
+const maxEvents = days * 24 * 60 * 60 * 1000
+
+// Dataset describes what was loaded and holds the queries that check it.
+type Dataset struct {
+	Seed       uint64  `json:"seed"`
+	Events     int     `json:"events"`
+	Digest     string  `json:"digest"`
+	TableBytes int64   `json:"table_bytes"`
+	Checks     []Check `json:"checks"`
+}
+
+// ErrNotEmpty is returned when loading would delete events.
+var ErrNotEmpty = errors.New("the events table is not empty")
+
+// Load fills the events table with a dataset. It writes with COPY, not through the
+// API, which would take hours for a large one. Existing events are deleted if
+// replace is set.
+func Load(ctx context.Context, databaseURL string, seed uint64, count int, replace bool, progress func(int)) (*Dataset, error) {
+	if count < 1 || count > maxEvents {
+		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
+	}
+	ids, keys, err := ensureProjects(ctx, databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("create projects: %w", err)
+	}
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+
+	g := NewGenerator(seed, count)
+	a := newAnswers(g)
+	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM events)").Scan(&exists); err != nil {
+			return err
+		}
+		if exists && !replace {
+			return ErrNotEmpty
+		}
+		if _, err := tx.Exec(ctx, "TRUNCATE events"); err != nil {
+			return err
+		}
+		loaded := 0
+		_, err := tx.CopyFrom(ctx, pgx.Identifier{"events"},
+			[]string{"project_id", "timestamp", "received_at", "uuid", "event", "distinct_id", "properties"},
+			pgx.CopyFromFunc(func() ([]any, error) {
+				e := g.Next()
+				if e == nil {
+					return nil, nil
+				}
+				a.add(e)
+				if loaded++; loaded%1_000_000 == 0 {
+					progress(loaded)
+				}
+				return []any{ids[e.Project], e.Timestamp, e.ReceivedAt, pgtype.UUID{Bytes: e.UUID, Valid: true},
+					eventNames[e.Name], e.DistinctID(), e.Properties}, nil
+			}))
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load events: %w", err)
+	}
+	// Every run then starts from the same state: visibility and statistics are set.
+	if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events"); err != nil {
+		return nil, fmt.Errorf("vacuum: %w", err)
+	}
+
+	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
+	if err := conn.QueryRow(ctx, "SELECT pg_total_relation_size('events')").Scan(&d.TableBytes); err != nil {
+		return nil, err
+	}
+	d.Checks, err = a.checks(ids, keys)
+	return d, err
+}
+
+func ensureProjects(ctx context.Context, databaseURL string) (ids [projectCount]int64, keys [projectCount]string, err error) {
+	store, err := postgres.Open(ctx, databaseURL, 1, metrics.New())
+	if err != nil {
+		return ids, keys, err
+	}
+	defer store.Close()
+	for p := range projectCount {
+		keys[p] = fmt.Sprintf("bench_read_key_%d", p+1)
+		if err := store.EnsureProject(ctx, fmt.Sprintf("Benchmark %d", p+1), fmt.Sprintf("bench_token_%d", p+1), keys[p]); err != nil {
+			return ids, keys, err
+		}
+	}
+	projects, err := store.ProjectsByReadKey(ctx)
+	for p := range projectCount {
+		ids[p] = projects[sha256.Sum256([]byte(keys[p]))]
+	}
+	return ids, keys, err
+}
