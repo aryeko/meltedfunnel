@@ -23,6 +23,7 @@ import (
 // from the samples a run keeps, not from here.
 type telemetry struct {
 	registry *prometheus.Registry
+	scraped  chan struct{} // holds a value once Prometheus has read the metrics
 	target   prometheus.Gauge
 	stage    *prometheus.GaugeVec
 	events   *prometheus.CounterVec
@@ -32,6 +33,7 @@ type telemetry struct {
 func newTelemetry() *telemetry {
 	t := &telemetry{
 		registry: prometheus.NewRegistry(),
+		scraped:  make(chan struct{}, 1),
 		target: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "mf_bench_target_events_per_second", Help: "Rate the benchmark is trying to send."}),
 		stage: prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -48,14 +50,34 @@ func newTelemetry() *telemetry {
 
 // serve makes the metrics available until ctx ends.
 func (t *telemetry) serve(ctx context.Context, addr string) {
-	server := &http.Server{Addr: addr, Handler: promhttp.HandlerFor(t.registry, promhttp.HandlerOpts{}),
-		ReadHeaderTimeout: 5 * time.Second}
+	metrics := promhttp.HandlerFor(t.registry, promhttp.HandlerOpts{})
+	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			metrics.ServeHTTP(w, r)
+			select {
+			case t.scraped <- struct{}{}:
+			default:
+			}
+		})}
 	go func() {
 		if err := server.ListenAndServe(); err != http.ErrServerClosed {
 			fmt.Fprintln(os.Stderr, "bench metrics not served:", err)
 		}
 	}()
 	context.AfterFunc(ctx, func() { server.Close() })
+}
+
+// waitForScrape returns once Prometheus has read the metrics. A cold query run can
+// be over before the first time.
+func (t *telemetry) waitForScrape(ctx context.Context, limit time.Duration) error {
+	select {
+	case <-t.scraped:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(limit):
+		return fmt.Errorf("Prometheus did not collect the benchmark's metrics within %s", limit)
+	}
 }
 
 // begin marks a stage on the dashboard and returns a function that ends it.
