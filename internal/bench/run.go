@@ -192,6 +192,11 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	if err := r.describePostgres(ctx); err != nil {
 		return nil, err
 	}
+	if r.PrometheusURL != "" {
+		if err := r.telemetry.waitForScrape(ctx, 15*time.Second); err != nil {
+			return nil, err
+		}
+	}
 	// Counting reads the whole table into the cache, so query runs must not do it.
 	before := 0
 	if ingests {
@@ -215,9 +220,9 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 		}
 	}
 	if r.PrometheusURL != "" {
-		// Container metrics arrive every 5 seconds.
+		// Container metrics arrive every 5 seconds, so a short run's show up after it.
 		time.Sleep(6 * time.Second)
-		if err := saveSeries(ctx, r.PrometheusURL, filepath.Join(r.dir, "series.csv"), r.report.Started, r.report.Ended); err != nil {
+		if err := saveSeries(ctx, r.PrometheusURL, filepath.Join(r.dir, "series.csv"), r.report.Started, r.report.Ended.Add(5*time.Second)); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("save series: %w", err))
 		}
 		fmt.Printf("dashboard http://localhost:3000/d/meltedfunnel-run?from=%d&to=%d\n",

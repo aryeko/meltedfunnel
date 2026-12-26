@@ -116,6 +116,26 @@ func TestLatencyIncludesQueueing(t *testing.T) {
 	}
 }
 
+func TestWaitsForPrometheus(t *testing.T) {
+	telemetry := newTelemetry()
+	if err := telemetry.waitForScrape(t.Context(), 10*time.Millisecond); err == nil {
+		t.Error("no error although nothing read the metrics")
+	}
+	telemetry.serve(t.Context(), "127.0.0.1:19467")
+	go func() {
+		for t.Context().Err() == nil {
+			if response, err := http.Get("http://127.0.0.1:19467/metrics"); err == nil {
+				response.Body.Close()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	if err := telemetry.waitForScrape(t.Context(), 5*time.Second); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
