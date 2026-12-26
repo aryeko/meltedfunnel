@@ -186,6 +186,7 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	}
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
+	r.telemetry.run.WithLabelValues(r.id).Set(1)
 	r.telemetry.serve(serving, r.MetricsAddr)
 
 	if err := r.describePostgres(ctx); err != nil {
