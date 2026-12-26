@@ -107,37 +107,34 @@ func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte
 	return projects, err
 }
 
-const insertEvent = `
+// One statement for any number of events, so Postgres prepares it only once.
+const insertEvents = `
 INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`
+SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::uuid[], $5::text[], $6::text[], $7::jsonb[])`
 
-// InsertEach stores events one at a time on one connection, each in its own
-// transaction. It returns one error per event, nil where the commit succeeded.
-func (s *Store) InsertEach(ctx context.Context, events []Event) []error {
-	errs := make([]error, len(events))
-	if len(events) == 0 {
-		return errs
+// InsertBatch stores all of the events in one transaction, or none of them.
+func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
+	n := len(events)
+	projects, uuids := make([]int64, n), make([]pgtype.UUID, n)
+	timestamps, received := make([]time.Time, n), make([]time.Time, n)
+	names, distinctIDs, properties := make([]string, n), make([]string, n), make([][]byte, n)
+	for i, e := range events {
+		projects[i], uuids[i] = e.ProjectID, pgtype.UUID{Bytes: e.UUID, Valid: true}
+		timestamps[i], received[i] = e.Timestamp, e.ReceivedAt
+		names[i], distinctIDs[i], properties[i] = e.Name, e.DistinctID, e.Properties
 	}
 
 	start := time.Now()
 	conn, err := s.pool.Acquire(ctx)
 	s.metrics.ObserveStage(metrics.StageAcquire, start)
 	if err != nil {
-		for i := range errs {
-			errs[i] = err
-		}
-		return errs
+		return err
 	}
 	defer conn.Release()
-
-	for i, e := range events {
-		start := time.Now()
-		_, err := conn.Exec(ctx, insertEvent, e.ProjectID, e.Timestamp, e.ReceivedAt,
-			pgtype.UUID{Bytes: e.UUID, Valid: true}, e.Name, e.DistinctID, e.Properties)
-		s.metrics.ObserveStage(metrics.StageInsert, start)
-		errs[i] = classify(err)
-	}
-	return errs
+	start = time.Now()
+	_, err = conn.Exec(ctx, insertEvents, projects, timestamps, received, uuids, names, distinctIDs, properties)
+	s.metrics.ObserveStage(metrics.StageInsert, start)
+	return classify(err)
 }
 
 // classify marks errors caused by the event's own data: SQLSTATE class 22 (data

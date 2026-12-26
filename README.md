@@ -39,7 +39,8 @@ curl http://localhost:8000/i/v1/analytics/events \
 ```
 
 The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/capture-v1).
-`ok` means the event was committed to Postgres.
+`ok` means the event was committed to Postgres. Events from all requests are committed
+together in batches.
 
 Count events per day:
 

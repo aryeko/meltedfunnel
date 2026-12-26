@@ -39,6 +39,11 @@ services:
       # DB_PARAMS sets Postgres settings for the server's sessions, for diagnosis only.
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel${DB_PARAMS:+?$DB_PARAMS}
       POOL_SIZE: ${POOL_SIZE:-16}
+      # How many batches are written at once, the most events in one, and how long its
+      # first event may wait for others.
+      WRITERS: ${WRITERS:-4}
+      MAX_BATCH: ${MAX_BATCH:-1000}
+      BATCH_WAIT: ${BATCH_WAIT:-10ms}
       # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
