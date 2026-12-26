@@ -43,7 +43,8 @@ mkdir -p bench/out
 bench() { docker compose run --rm -T --use-aliases bench "$@"; }
 
 # The first load refuses to delete existing events unless REPLACE=1.
-replace=${REPLACE:+-replace}
+replace=
+[[ ${REPLACE:-} == 1 ]] && replace=-replace
 load() {
   bench load -events "$EVENTS" -seed "$SEED" $replace
   replace=-replace
