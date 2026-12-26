@@ -1,0 +1,133 @@
+package bench
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+)
+
+const (
+	maxQueryP99 = time.Second
+	// A query that cannot give 100 answers in this time is over a second each, so
+	// it has failed without a p99.
+	queryBudget = 2 * time.Minute
+)
+
+// QueryNames are the four queries a run measures, in order.
+var QueryNames = []string{"trend", "unique_users", "breakdown", "timeline"}
+
+// QueryResult is one query's latency.
+type QueryResult struct {
+	Name    string   `json:"name"`
+	Cache   string   `json:"cache"` // cold or warm
+	Clients int      `json:"clients"`
+	Latency Latency  `json:"latency"`
+	Errors  []string `json:"errors"` // failures and wrong answers
+	// Failed says the query broke the failure rule. It applies to a warm cache.
+	Failed bool `json:"failed"`
+}
+
+// target returns the check a run uses for a query: the busiest project over the
+// whole range, which returns or counts the most rows.
+func (r *Runner) target(name string) (Check, error) {
+	want := map[string]string{"trend": "trend/90d/" + eventNames[0], "unique_users": "unique_users/90d",
+		"breakdown": "breakdown/90d/" + eventNames[0], "timeline": "timeline/busy"}[name]
+	i := slices.IndexFunc(r.Dataset.Checks, func(c Check) bool { return want != "" && c.Name == want })
+	if i < 0 {
+		return Check{}, fmt.Errorf("no query named %q", name)
+	}
+	return r.Dataset.Checks[i], nil // the first project is the busiest
+}
+
+// queries runs one query again and again on some clients until it has enough
+// samples, or until the time is up.
+func (r *Runner) queries(ctx context.Context, names []string, clients, samples int, length time.Duration) ([]QueryResult, error) {
+	checks := make([]Check, len(names))
+	for i, name := range names {
+		c, err := r.target(name)
+		if err != nil {
+			return nil, err
+		}
+		checks[i] = c
+	}
+	var mu sync.Mutex
+	latencies := make([][]time.Duration, len(names))
+	results := make([]QueryResult, len(names))
+	deadline := time.Now().Add(length)
+	var wg sync.WaitGroup
+	for client := range clients {
+		wg.Go(func() {
+			// Clients start on different queries, so they do not all run the same one.
+			for turn := client; time.Now().Before(deadline) && ctx.Err() == nil; turn++ {
+				i := turn % len(names)
+				mu.Lock()
+				enough := samples > 0 && len(latencies[i]) >= samples
+				mu.Unlock()
+				if enough {
+					return
+				}
+				latency, err := checks[i].run(ctx, r.ServerURL)
+				r.telemetry.latency.WithLabelValues(names[i]).Observe(latency.Seconds())
+				mu.Lock()
+				latencies[i] = append(latencies[i], latency)
+				if err != nil && len(results[i].Errors) < 10 {
+					results[i].Errors = append(results[i].Errors, err.Error())
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	for i, name := range names {
+		l := summarize(latencies[i])
+		results[i].Name, results[i].Clients, results[i].Latency = name, clients, l
+		// Too few samples means the time ran out, so the answers were too slow.
+		results[i].Failed = len(results[i].Errors) > 0 || l.Samples < samples ||
+			l.P99 == nil && l.P50 > ms(maxQueryP99) || l.P99 != nil && *l.P99 > ms(maxQueryP99)
+	}
+	return results, ctx.Err()
+}
+
+// savePlans records how Postgres runs each query.
+func (r *Runner) savePlans(ctx context.Context) error {
+	conn, err := pgx.Connect(ctx, r.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	project := r.Dataset.Checks[0].Project
+	from, to := firstDay, firstDay.AddDate(0, 0, days)
+	for name, q := range map[string]struct {
+		sql  string
+		args []any
+	}{
+		"trend":        {postgres.EventsPerDaySQL, []any{project, eventNames[0], from, to}},
+		"unique_users": {postgres.UsersPerWeekSQL, []any{project, from, to}},
+		"breakdown": {postgres.TopValuesSQL, []any{project, eventNames[0], from, to, "country",
+			postgres.NoValue, breakdownLimit + 1}},
+		"timeline": {postgres.UserTimelineSQL, []any{project, distinctID(0), from.Add(-time.Second), to, timelineLimit + 1}},
+	} {
+		rows, err := conn.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS, SETTINGS) "+q.sql, q.args...)
+		if err != nil {
+			return fmt.Errorf("explain %s: %w", name, err)
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("explain %s: %w", name, err)
+		}
+		file := filepath.Join(r.dir, "plan-"+name+".txt")
+		if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}

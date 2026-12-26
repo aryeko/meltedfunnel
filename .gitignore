@@ -1,3 +1,4 @@
 /bin/
+/bench/out/
 .env
 .DS_Store

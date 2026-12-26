@@ -23,41 +23,49 @@ func Verify(ctx context.Context, serverURL string, checks []Check) error {
 	}
 	var wrong []error
 	for _, c := range checks {
-		if err := c.run(ctx, serverURL); err != nil {
+		if _, err := c.run(ctx, serverURL); err != nil {
 			wrong = append(wrong, fmt.Errorf("%s, project %d: %w", c.Name, c.Project, err))
 		}
 	}
 	return errors.Join(wrong...)
 }
 
-func (c *Check) run(ctx context.Context, serverURL string) error {
+// queryClient waits longer than the server's own limit of 60 seconds. It keeps one
+// connection for each of the benchmark's clients.
+var queryClient = &http.Client{Timeout: 70 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 32}}
+
+// run asks the server and compares the answer. It returns the time until the whole
+// answer arrived.
+func (c *Check) run(ctx context.Context, serverURL string) (time.Duration, error) {
 	url := fmt.Sprintf("%s/api/projects/%d/query/", serverURL, c.Project)
 	r, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(c.Request))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	r.Header.Set("Authorization", "Bearer "+c.ReadKey)
 	r.Header.Set("Content-Type", "application/json")
-	response, err := http.DefaultClient.Do(r)
+	start := time.Now()
+	response, err := queryClient.Do(r)
 	if err != nil {
-		return err
+		return time.Since(start), err
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
+	latency := time.Since(start)
 	if err != nil {
-		return err
+		return latency, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %d: %s", response.StatusCode, body)
+		return latency, fmt.Errorf("status %d: %s", response.StatusCode, body)
 	}
 	var got, want any
 	if err := errors.Join(json.Unmarshal(body, &got), json.Unmarshal(c.Want, &want)); err != nil {
-		return err
+		return latency, err
 	}
 	if !reflect.DeepEqual(got, want) {
-		return fmt.Errorf("got %s, want %s", shorten(body), shorten(c.Want))
+		return latency, fmt.Errorf("got %s, want %s", shorten(body), shorten(c.Want))
 	}
-	return nil
+	return latency, nil
 }
 
 func shorten(b []byte) string {

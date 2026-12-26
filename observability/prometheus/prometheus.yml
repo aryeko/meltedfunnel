@@ -8,6 +8,12 @@ scrape_configs:
     scrape_timeout: 1s
     scrape_native_histograms: true
     static_configs: [{ targets: ["server:9464"] }]
+  # Up only while a benchmark runs.
+  - job_name: bench
+    scrape_interval: 1s
+    scrape_timeout: 1s
+    scrape_native_histograms: true
+    static_configs: [{ targets: ["bench:9467"] }]
   - job_name: postgres
     scrape_interval: 1s
     scrape_timeout: 1s

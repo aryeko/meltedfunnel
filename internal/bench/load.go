@@ -91,6 +91,8 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, repla
 	return d, err
 }
 
+func projectToken(project int) string { return fmt.Sprintf("bench_token_%d", project+1) }
+
 func ensureProjects(ctx context.Context, databaseURL string) (ids [projectCount]int64, keys [projectCount]string, err error) {
 	store, err := postgres.Open(ctx, databaseURL, 1, metrics.New())
 	if err != nil {
@@ -99,7 +101,7 @@ func ensureProjects(ctx context.Context, databaseURL string) (ids [projectCount]
 	defer store.Close()
 	for p := range projectCount {
 		keys[p] = fmt.Sprintf("bench_read_key_%d", p+1)
-		if err := store.EnsureProject(ctx, fmt.Sprintf("Benchmark %d", p+1), fmt.Sprintf("bench_token_%d", p+1), keys[p]); err != nil {
+		if err := store.EnsureProject(ctx, fmt.Sprintf("Benchmark %d", p+1), projectToken(p), keys[p]); err != nil {
 			return ids, keys, err
 		}
 	}

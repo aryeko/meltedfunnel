@@ -1,0 +1,289 @@
+package bench
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ingestSeedOffset makes a run send other events than the dataset holds, but the same
+// ones every time.
+const ingestSeedOffset = 1_000_000
+
+// Runner runs one benchmark and saves what it measured.
+type Runner struct {
+	DatabaseURL   string
+	ServerURL     string
+	PrometheusURL string // empty when monitoring is off
+	MetricsAddr   string
+	ResultsDir    string
+	Dataset       *Dataset
+	Commit        string
+	Host          string
+
+	id        string
+	dir       string
+	source    source
+	client    *http.Client
+	telemetry *telemetry
+	report    Report
+}
+
+// Report is what a run saves as report.json.
+type Report struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	Started    time.Time `json:"started"`
+	Ended      time.Time `json:"ended"`
+	Commit     string    `json:"commit"`
+	Host       string    `json:"host"`
+	Monitoring bool      `json:"monitoring"`
+
+	Seed          uint64            `json:"seed"`
+	DatasetEvents int               `json:"dataset_events"`
+	Digest        string            `json:"digest"`
+	Postgres      string            `json:"postgres"`
+	Settings      map[string]string `json:"postgres_settings"` // those not at their default
+
+	Batch  int           `json:"batch,omitzero"`
+	Ingest []IngestStage `json:"ingest,omitzero"`
+	// HeldRate is the last rate that passed the failure rule before one that did not.
+	HeldRate int `json:"held_events_per_second,omitzero"`
+	// LimitFound is false when the run stopped at its highest rate without failing.
+	LimitFound bool `json:"limit_found,omitzero"`
+	// OK and Stored compare the events the server acknowledged with new rows.
+	OK      int           `json:"acknowledged,omitzero"`
+	Stored  int           `json:"stored,omitzero"`
+	Queries []QueryResult `json:"queries,omitzero"`
+}
+
+// Ramp doubles the ingest rate until a stage fails or the rate passes maxRate.
+func (r *Runner) Ramp(ctx context.Context, start, maxRate, batch int, stage time.Duration) (*Report, error) {
+	return r.run(ctx, fmt.Sprintf("ingest-batch%d", batch), true, func() error {
+		r.report.Batch = batch
+		for rate := start; rate <= maxRate; rate *= 2 {
+			s, err := r.ingest(ctx, fmt.Sprintf("%d", rate), rate, batch, stage)
+			if err != nil {
+				return err
+			}
+			r.addIngest(s)
+			if s.Invalid {
+				return errors.New("the generator could not keep up, so this says nothing about the server")
+			}
+			if len(s.Failed) > 0 {
+				r.report.LimitFound = true
+				return nil
+			}
+			r.report.HeldRate = rate
+		}
+		return nil
+	})
+}
+
+// Warm times each query alone with its data cached where it fits.
+func (r *Runner) Warm(ctx context.Context) (*Report, error) {
+	return r.run(ctx, "queries-warm", false, func() error {
+		for _, name := range QueryNames {
+			end := r.telemetry.begin(r.id, name, 0)
+			// One run first, not counted, to fill the cache.
+			if _, err := r.queries(ctx, []string{name}, 1, 1, queryBudget); err != nil {
+				return err
+			}
+			results, err := r.queries(ctx, []string{name}, 1, minSamplesForP99, queryBudget)
+			end()
+			if err != nil {
+				return err
+			}
+			r.addQueries("warm", results)
+		}
+		return r.savePlans(ctx)
+	})
+}
+
+// Cold times a query once. The caller must have emptied the caches.
+func (r *Runner) Cold(ctx context.Context, name string) (*Report, error) {
+	return r.run(ctx, "query-cold-"+name, false, func() error {
+		defer r.telemetry.begin(r.id, name, 0)()
+		results, err := r.queries(ctx, []string{name}, 1, 1, queryBudget)
+		if err != nil {
+			return err
+		}
+		results[0].Failed = len(results[0].Errors) > 0
+		r.addQueries("cold", results)
+		return nil
+	})
+}
+
+// Mixed sends events at a fixed rate while more and more clients run queries. The
+// first stage has none, to compare the others with.
+func (r *Runner) Mixed(ctx context.Context, rate int, clients []int, stage time.Duration) (*Report, error) {
+	return r.run(ctx, "mixed", true, func() error {
+		r.report.Batch = 1
+		for _, n := range append([]int{0}, clients...) {
+			type answer struct {
+				results []QueryResult
+				err     error
+			}
+			answers := make(chan answer, 1)
+			go func() {
+				if n == 0 {
+					answers <- answer{}
+					return
+				}
+				results, err := r.queries(ctx, QueryNames, n, 0, stage)
+				answers <- answer{results, err}
+			}()
+			s, err := r.ingest(ctx, fmt.Sprintf("%d-clients", n), rate, 1, stage)
+			a := <-answers
+			if err := errors.Join(err, a.err); err != nil {
+				return err
+			}
+			r.addIngest(s)
+			r.addQueries("warm", a.results)
+			if s.Invalid {
+				return errors.New("the generator could not keep up, so this says nothing about the server")
+			}
+		}
+		return nil
+	})
+}
+
+func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func() error) (*Report, error) {
+	started := time.Now().UTC()
+	r.id = started.Format("20060102-150405-") + kind
+	r.dir = filepath.Join(r.ResultsDir, r.id)
+	r.source = source{seed: r.Dataset.Seed + ingestSeedOffset, events: max(r.Dataset.Events, 100_000)}
+	r.client = newIngestClient()
+	r.telemetry = newTelemetry()
+	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host,
+		Monitoring: r.PrometheusURL != "", Seed: r.Dataset.Seed, DatasetEvents: r.Dataset.Events, Digest: r.Dataset.Digest}
+	if err := os.MkdirAll(r.dir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := waitForServer(ctx, r.ServerURL); err != nil {
+		return nil, fmt.Errorf("server not reachable: %w", err)
+	}
+	serving, stop := context.WithCancel(ctx)
+	defer stop()
+	r.telemetry.serve(serving, r.MetricsAddr)
+
+	if err := r.describePostgres(ctx); err != nil {
+		return nil, err
+	}
+	// Counting reads the whole table into the cache, so query runs must not do it.
+	before := 0
+	if ingests {
+		var err error
+		if before, err = r.countEvents(ctx); err != nil {
+			return nil, err
+		}
+	}
+	fmt.Printf("run %s\n", r.id)
+	runErr := body()
+	r.report.Ended = time.Now().UTC()
+
+	// Whatever happened, keep what was measured.
+	if ingests {
+		after, err := r.countEvents(ctx)
+		if err != nil {
+			return nil, errors.Join(runErr, err)
+		}
+		r.report.Stored = after - before
+		if r.report.Stored < r.report.OK {
+			runErr = errors.Join(runErr, fmt.Errorf("%d events were acknowledged but only %d stored", r.report.OK, r.report.Stored))
+		}
+	}
+	if r.PrometheusURL != "" {
+		// Container metrics arrive every 5 seconds.
+		time.Sleep(6 * time.Second)
+		if err := saveSeries(ctx, r.PrometheusURL, filepath.Join(r.dir, "series.csv"), r.report.Started, r.report.Ended); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("save series: %w", err))
+		}
+		fmt.Printf("dashboard http://localhost:3000/d/meltedfunnel-run?from=%d&to=%d\n",
+			r.report.Started.Add(-5*time.Second).UnixMilli(), r.report.Ended.Add(5*time.Second).UnixMilli())
+	}
+	data, err := json.Marshal(r.report, jsontext.WithIndent("  "), json.Deterministic(true))
+	if err != nil {
+		return nil, errors.Join(runErr, err)
+	}
+	if err := os.WriteFile(filepath.Join(r.dir, "report.json"), append(data, '\n'), 0o644); err != nil {
+		return nil, errors.Join(runErr, err)
+	}
+	report := r.report // the runner reuses its own
+	return &report, runErr
+}
+
+func (r *Runner) countEvents(ctx context.Context) (n int, err error) {
+	conn, err := pgx.Connect(ctx, r.DatabaseURL)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	err = conn.QueryRow(ctx, "SELECT count(*) FROM events").Scan(&n)
+	return n, err
+}
+
+// describePostgres records the version and the settings that were changed.
+func (r *Runner) describePostgres(ctx context.Context) error {
+	conn, err := pgx.Connect(ctx, r.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	if err := conn.QueryRow(ctx, "SELECT version()").Scan(&r.report.Postgres); err != nil {
+		return err
+	}
+	rows, err := conn.Query(ctx, `SELECT name, current_setting(name) FROM pg_settings
+		WHERE source NOT IN ('default', 'client', 'override')`)
+	if err != nil {
+		return err
+	}
+	r.report.Settings = map[string]string{}
+	var name, value string
+	_, err = pgx.ForEachRow(rows, []any{&name, &value}, func() error {
+		r.report.Settings[name] = value
+		return nil
+	})
+	return err
+}
+
+func (r *Runner) addIngest(s IngestStage) {
+	r.report.Ingest = append(r.report.Ingest, s)
+	r.report.OK += s.OK
+	fmt.Printf("  %-12s target %d/s, ok %.0f/s, %s", s.Name, s.TargetRate, s.EventsPerSecond, s.Latency)
+	if len(s.Failed) > 0 {
+		fmt.Printf(", FAILED: %v", s.Failed)
+	}
+	fmt.Println()
+}
+
+func (r *Runner) addQueries(cache string, results []QueryResult) {
+	for _, q := range results {
+		q.Cache = cache
+		if q.Errors == nil {
+			q.Errors = []string{}
+		}
+		r.report.Queries = append(r.report.Queries, q)
+		fmt.Printf("  %-12s %s, %d clients, %s", q.Name, q.Cache, q.Clients, q.Latency)
+		if q.Failed {
+			fmt.Printf(", FAILED %v", q.Errors)
+		}
+		fmt.Println()
+	}
+}
+
+func (l Latency) String() string {
+	p99 := "not enough samples"
+	if l.P99 != nil {
+		p99 = fmt.Sprintf("%.1f ms", *l.P99)
+	}
+	return fmt.Sprintf("p50 %.1f ms, p99 %s, max %.1f ms, %d samples", l.P50, p99, l.Max, l.Samples)
+}

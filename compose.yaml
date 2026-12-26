@@ -49,7 +49,7 @@ services:
     cpus: 4
     mem_limit: 2g
 
-  # Loads benchmark data and checks answers. Runs only when asked: make load.
+  # Loads benchmark data and measures. Runs only when asked: make load, make bench.
   bench:
     profiles: [bench]
     build: { context: ., target: bench }
@@ -57,8 +57,13 @@ services:
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
       SERVER_URL: http://server:8000
       DATASET_FILE: /data/dataset.json
+      PROMETHEUS_URL: ${BENCH_PROMETHEUS_URL-http://prometheus:9090}
+      GIT_COMMIT: ${GIT_COMMIT:-}
+      HOST_INFO: ${HOST_INFO:-}
+    # Files it writes then belong to whoever ran make.
+    user: ${BENCH_USER:-1000:1000}
     volumes:
-      - bench-data:/data
+      - ./bench/out:/data
     depends_on:
       postgres: { condition: service_healthy }
     cpus: 4
@@ -108,7 +113,6 @@ services:
     mem_limit: 512m
 
 volumes:
-  bench-data:
   postgres-data:
   prometheus-data:
   grafana-data:

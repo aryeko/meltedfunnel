@@ -1,0 +1,204 @@
+package bench
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/metrics"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
+	"github.com/aryeko/meltedfunnel/internal/query"
+)
+
+func TestJudge(t *testing.T) {
+	// A minute of 1,000 single events, all fast unless changed.
+	stage := func(change func(i int, s *sample)) IngestStage {
+		samples := make([]sample, 1000)
+		for i := range samples {
+			samples[i] = sample{at: time.Duration(i) * 60 * time.Millisecond, latency: 5 * time.Millisecond, ok: 1}
+			change(i, &samples[i])
+		}
+		return judge(samples, 1, time.Minute)
+	}
+	tests := []struct {
+		name   string
+		change func(i int, s *sample)
+		failed []string
+	}{
+		{"fast", func(int, *sample) {}, nil},
+		{"ten slow of 1000", func(i int, s *sample) {
+			if i < 10 {
+				s.latency = time.Second
+			}
+		}, nil},
+		{"eleven slow of 1000", func(i int, s *sample) {
+			if i < 11 {
+				s.latency = 251 * time.Millisecond
+			}
+		}, []string{"p99"}},
+		{"one of 1000 not ok", func(i int, s *sample) {
+			if i == 0 {
+				s.ok = 0
+			}
+		}, nil},
+		{"two of 1000 not ok", func(i int, s *sample) {
+			if i < 2 {
+				s.ok = 0
+			}
+		}, []string{"not ok"}},
+		{"finished after the end", func(i int, s *sample) {
+			if i >= 989 {
+				s.latency = time.Minute
+			}
+		}, []string{"p99", "throughput"}},
+	}
+	for _, tt := range tests {
+		if got := stage(tt.change); !slices.Equal(got.Failed, tt.failed) {
+			t.Errorf("%s: failed = %v, want %v", tt.name, got.Failed, tt.failed)
+		}
+	}
+	if s := stage(func(_ int, s *sample) { s.lag = 30 * time.Millisecond }); !s.Invalid {
+		t.Error("a slow generator was not noticed")
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	var samples []time.Duration
+	for i := 100; i > 0; i-- {
+		samples = append(samples, time.Duration(i)*time.Millisecond)
+	}
+	if l := summarize(samples); l.P50 != 50 || l.P99 == nil || *l.P99 != 99 || l.Max != 100 {
+		t.Errorf("summary = %v", l)
+	}
+	if l := summarize(samples[:99]); l.P99 != nil {
+		t.Error("a p99 was given for 99 samples")
+	}
+}
+
+// The server here answers one request at a time, each in 10 ms, so it can answer
+// at most 100 a second.
+func TestLatencyIncludesQueueing(t *testing.T) {
+	turn := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn <- struct{}{}
+		time.Sleep(10 * time.Millisecond)
+		<-turn
+		w.Write([]byte(`{"results":{"a":{"result":"ok"}}}`))
+	}))
+	defer server.Close()
+	r := &Runner{ServerURL: server.URL, dir: t.TempDir(), client: newIngestClient(),
+		telemetry: newTelemetry(), source: source{events: 100_000}}
+
+	s, err := r.ingest(t.Context(), "slow", 20, 1, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Failed) != 0 || s.OK != 100 {
+		t.Errorf("at 20 a second: failed %v, %d ok of %d", s.Failed, s.OK, s.Events)
+	}
+	s, err = r.ingest(t.Context(), "fast", 400, 1, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(s.Failed, "p99") || !slices.Contains(s.Failed, "throughput") || s.EventsPerSecond > 101 {
+		t.Errorf("at 400 a second: failed %v, %.0f ok a second", s.Failed, s.EventsPerSecond)
+	}
+	// About 1.5 seconds of work is left at the end, far more than one request takes.
+	if s.Latency.Max < 1000 {
+		t.Errorf("slowest request took %.0f ms, so queueing was not counted", s.Latency.Max)
+	}
+}
+
+func TestStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := &Runner{telemetry: newTelemetry(), source: source{events: 100_000}}
+	if _, err := r.ingest(ctx, "cancelled", 1000, 1, time.Minute); err == nil {
+		t.Error("a cancelled stage returned no error")
+	}
+}
+
+func TestTooFewQuerySamplesFail(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(20 * time.Millisecond)
+		w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	r := &Runner{ServerURL: server.URL, telemetry: newTelemetry(), Dataset: &Dataset{
+		Checks: []Check{{Name: "timeline/busy", Want: []byte(`{}`)}}}}
+	results, err := r.queries(t.Context(), []string{"timeline"}, 1, 100, 200*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := results[0]; !q.Failed || q.Latency.Samples == 0 || len(q.Errors) > 0 {
+		t.Errorf("result = %+v, want a failure without errors", q)
+	}
+}
+
+func TestRunsAgainstTheServer(t *testing.T) {
+	ctx := t.Context()
+	url := postgrestest.NewDatabase(t)
+	dataset, err := Load(ctx, url, 1, 20_000, false, func(int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := metrics.New()
+	store, err := postgres.Open(ctx, url, 4, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	mux := http.NewServeMux()
+	captures, err := capture.NewHandler(ctx, store, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries, err := query.NewHandler(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.Handle("POST "+capture.Path, captures)
+	mux.Handle("POST "+query.Path, queries)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	r := &Runner{DatabaseURL: url, ServerURL: server.URL, MetricsAddr: "127.0.0.1:0", ResultsDir: t.TempDir(), Dataset: dataset}
+
+	ramp, err := r.Ramp(ctx, 200, 400, 2, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ramp.OK != 600 || ramp.Stored != 600 {
+		t.Errorf("acknowledged %d and stored %d, want 600", ramp.OK, ramp.Stored)
+	}
+	mixed, err := r.Mixed(ctx, 100, []int{2}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := r.Warm(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mixed.Ingest) != 2 || len(mixed.Queries) != 4 || len(warm.Queries) != 4 {
+		t.Errorf("stages: %d ingest, %d mixed queries, %d warm queries", len(mixed.Ingest), len(mixed.Queries), len(warm.Queries))
+	}
+	// Events sent during a run must not change the answers.
+	for _, q := range slices.Concat(mixed.Queries, warm.Queries) {
+		if len(q.Errors) > 0 || q.Latency.Samples == 0 {
+			t.Errorf("%s: %d samples, errors %v", q.Name, q.Latency.Samples, q.Errors)
+		}
+	}
+	plan, err := os.ReadFile(r.dir + "/plan-timeline.txt")
+	if err != nil || !strings.Contains(string(plan), "actual") {
+		t.Errorf("plan = %q, %v", plan, err)
+	}
+	if err := Verify(context.WithoutCancel(ctx), server.URL, dataset.Checks); err != nil {
+		t.Error(err)
+	}
+}
