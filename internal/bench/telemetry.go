@@ -24,6 +24,7 @@ import (
 type telemetry struct {
 	registry *prometheus.Registry
 	scraped  chan struct{} // holds a value once Prometheus has read the metrics
+	run      *prometheus.GaugeVec
 	target   prometheus.Gauge
 	stage    *prometheus.GaugeVec
 	events   *prometheus.CounterVec
@@ -34,6 +35,8 @@ func newTelemetry() *telemetry {
 	t := &telemetry{
 		registry: prometheus.NewRegistry(),
 		scraped:  make(chan struct{}, 1),
+		run: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "mf_bench_run", Help: "1 from the start of a run to its end."}, []string{"run"}),
 		target: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "mf_bench_target_events_per_second", Help: "Rate the benchmark is trying to send."}),
 		stage: prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -44,7 +47,7 @@ func newTelemetry() *telemetry {
 			Name: "mf_bench_latency_seconds", NativeHistogramBucketFactor: 1.1,
 			Help: "Latency seen by the benchmark. Capture counts from the scheduled time."}, []string{"request"}),
 	}
-	t.registry.MustRegister(t.target, t.stage, t.events, t.latency)
+	t.registry.MustRegister(t.run, t.target, t.stage, t.events, t.latency)
 	return t
 }
 
