@@ -16,7 +16,7 @@ down: ## Stop everything, keeping the data
 
 load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 deletes all events first
 	docker compose build bench
-	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(REPLACE),-replace)
+	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(filter 1,$(REPLACE)),-replace)
 	docker compose restart server
 	$(MAKE) verify
 
