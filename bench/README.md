@@ -22,7 +22,12 @@ Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (
 To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
 `DB_PARAMS` sets Postgres settings for its sessions. `DB_PARAMS=synchronous_commit=off`
 shows what waiting for the disk costs. It can lose acknowledged events in a crash, so it
-is not a setting to keep. `report.json` records both.
+is not a setting to keep. `WRITERS` (4) and `MAX_BATCH` (1000) set how many batches are
+written at once and the most events in one. `BATCH_WAIT` (10ms) is how long the first event
+of a batch may wait for others, and `0s` turns that off. `report.json` records all five.
+
+A longer wait also lowers what the client can send: 256 connections that each wait 10 ms
+are at most 25,600 requests a second. Raise `CONNECTIONS` to see past that.
 
 `BENCH_CPUS` (4) caps the client in Docker. If a run is invalid because the generator fell
 behind, raise it, and compare only runs that used the same value.

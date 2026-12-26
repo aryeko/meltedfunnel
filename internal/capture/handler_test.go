@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
@@ -45,7 +46,7 @@ func setup(t *testing.T) env {
 	if err := store.EnsureProject(ctx, "Test", token, "test_read_key"); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := capture.NewHandler(ctx, store, m)
+	handler, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
 	if err != nil {
 		t.Fatal(err)
 	}

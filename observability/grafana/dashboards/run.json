@@ -273,7 +273,7 @@
     {
       "type": "timeseries",
       "title": "p99 by stage",
-      "description": "Insert is per event, and includes the commit. The other stages are per request.",
+      "description": "Queue, acquire and insert are per batch. Insert includes the commit. The other stages are per request.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -378,7 +378,7 @@
         "x": 18,
         "y": 16,
         "w": 6,
-        "h": 8
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {
@@ -418,6 +418,59 @@
         }
       ],
       "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Batches",
+      "description": "Average events in one batch, and events waiting for a writer.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 14,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_sum(rate(mf_ingest_batch_events[$__rate_interval])) / histogram_count(rate(mf_ingest_batch_events[$__rate_interval]))",
+          "legendFormat": "events per batch"
+        },
+        {
+          "refId": "B",
+          "expr": "mf_ingest_queue_events",
+          "legendFormat": "queued"
+        }
+      ],
+      "id": 21
     },
     {
       "type": "row",

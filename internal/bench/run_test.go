@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
@@ -176,7 +177,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	}
 	t.Cleanup(store.Close)
 	mux := http.NewServeMux()
-	captures, err := capture.NewHandler(ctx, store, m)
+	captures, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
 	if err != nil {
 		t.Fatal(err)
 	}
