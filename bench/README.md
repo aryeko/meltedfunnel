@@ -32,6 +32,9 @@ are at most 25,600 requests a second. Raise `CONNECTIONS` to see past that.
 `BENCH_CPUS` (4) caps the client in Docker. If a run is invalid because the generator fell
 behind, raise it, and compare only runs that used the same value.
 
+`REPEAT_EVERY=20` sends every 20th request a second time instead of a new one, as a
+client does that got no answer. Each of its events must still be stored once.
+
 ## Comparing indexes
 
 The server creates two indexes on events, chosen in [step 1](../docs/step-1/README.md).
@@ -98,7 +101,7 @@ Prometheus cannot reach a client outside Docker yet, so add `MONITORING=0` there
 - A p99 needs at least 100 samples.
 - Every query answer is compared with the expected one.
 - After an ingest run, the rows in Postgres are counted. A run fails if there are fewer
-  than the server acknowledged.
+  than the server acknowledged, or more than were sent. An event sent twice counts once.
 - `queries` empties the operating system's cache for all of Docker, using a privileged
   container.
 

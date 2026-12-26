@@ -39,6 +39,7 @@ type Metrics struct {
 	stages   *prometheus.HistogramVec
 	events   *prometheus.CounterVec
 	batches  prometheus.Histogram
+	repeats  prometheus.Counter
 	queries  *prometheus.HistogramVec
 }
 
@@ -56,10 +57,12 @@ func New() *Metrics {
 			Name: "mf_capture_events_total", Help: "Events received, by result."}, []string{"result"}),
 		batches: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name: "mf_ingest_batch_events", Help: "Events in each batch.", NativeHistogramBucketFactor: 1.1}),
+		repeats: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "mf_ingest_duplicates_total", Help: "Events skipped because they were already stored."}),
 		queries: histogram("mf_query_stage_duration_seconds",
 			"Time spent in each stage of a query.", "query", "stage"),
 	}
-	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.batches, m.queries,
+	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.batches, m.repeats, m.queries,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -91,6 +94,9 @@ func (m *Metrics) CountEvent(result string) { m.events.WithLabelValues(result).I
 
 // ObserveBatch records the size of one batch.
 func (m *Metrics) ObserveBatch(events int) { m.batches.Observe(float64(events)) }
+
+// CountDuplicates adds events that were already stored.
+func (m *Metrics) CountDuplicates(events int) { m.repeats.Add(float64(events)) }
 
 // WatchQueue reports how many events wait for a writer, read at every scrape.
 func (m *Metrics) WatchQueue(length func() int) {

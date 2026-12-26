@@ -5,7 +5,6 @@ CREATE TABLE IF NOT EXISTS projects (
     read_key_hash bytea  NOT NULL UNIQUE  -- runs queries
 );
 
--- There is no primary key, so a retried event is stored twice.
 CREATE TABLE IF NOT EXISTS events (
     project_id  bigint      NOT NULL,
     timestamp   timestamptz NOT NULL,
@@ -25,3 +24,6 @@ CREATE INDEX IF NOT EXISTS events_trend ON events (project_id, event, timestamp)
 -- nothing to sort. The date_trunc expression must match the query's.
 CREATE INDEX IF NOT EXISTS events_unique_users
     ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);
+
+-- Makes a retry safe: an event whose uuid the project already has is skipped.
+CREATE UNIQUE INDEX IF NOT EXISTS events_project_uuid ON events (project_id, uuid);

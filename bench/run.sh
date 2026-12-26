@@ -16,6 +16,7 @@ RATE=${RATE:-}
 MAX_RATE=${MAX_RATE:-409600}
 CLIENT=${CLIENT:-docker}
 CONNECTIONS=${CONNECTIONS:-256}
+REPEAT_EVERY=${REPEAT_EVERY:-0}
 
 case $run in
   ingest | batch | queries) ;;
@@ -149,14 +150,14 @@ for ((i = 1; i <= REPEATS; i++)); do
   case $run in
     ingest)
       load
-      measure ingest -connections "$CONNECTIONS" -batch 1 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 1 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     batch)
       load
-      measure ingest -connections "$CONNECTIONS" -batch 10 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 10 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
       load
       # 100 events a second would be one request a second: too few for a p99.
-      measure ingest -connections "$CONNECTIONS" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     queries)
       for query in trend unique_users breakdown timeline; do
@@ -167,7 +168,7 @@ for ((i = 1; i <= REPEATS; i++)); do
       ;;
     mixed)
       load
-      measure mixed -connections "$CONNECTIONS" -rate "$RATE" -stage "$STAGE"
+      measure mixed -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -rate "$RATE" -stage "$STAGE"
       ;;
   esac
 done

@@ -32,6 +32,7 @@ type Runner struct {
 	Client        string // where the load comes from
 	Connections   int    // most ingest requests open at once
 	Server        string // settings of the server under test
+	RepeatEvery   int    // every n-th ingest request copies a recent one, or 0 for none
 
 	id        string
 	dir       string
@@ -71,10 +72,14 @@ type Report struct {
 	HeldRate int `json:"held_events_per_second,omitzero"`
 	// LimitFound is false when the run stopped at its highest rate without failing.
 	LimitFound bool `json:"limit_found,omitzero"`
-	// OK and Stored compare the events the server acknowledged with new rows.
-	OK      int           `json:"acknowledged,omitzero"`
-	Stored  int           `json:"stored,omitzero"`
-	Queries []QueryResult `json:"queries,omitzero"`
+	// Stored counts the new rows. It must be at least Acknowledged and at most Sent,
+	// which count an event once even if it was sent twice. An event can be stored
+	// without its answer arriving in time.
+	RepeatEvery  int           `json:"repeat_every,omitzero"`
+	Acknowledged int           `json:"acknowledged,omitzero"`
+	Sent         int           `json:"sent,omitzero"`
+	Stored       int           `json:"stored,omitzero"`
+	Queries      []QueryResult `json:"queries,omitzero"`
 }
 
 // Ramp doubles the ingest rate until a stage fails or the rate passes maxRate.
@@ -175,7 +180,7 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	r.source = source{seed: r.Dataset.Seed + ingestSeedOffset, events: max(r.Dataset.Events, 100_000)}
 	r.client = newIngestClient(r.Connections)
 	r.telemetry = newTelemetry()
-	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host, Client: r.Client, Server: r.Server, Connections: r.Connections,
+	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host, Client: r.Client, Server: r.Server, RepeatEvery: r.RepeatEvery, Connections: r.Connections,
 		Monitoring: r.PrometheusURL != "", Seed: r.Dataset.Seed, DatasetEvents: r.Dataset.Events, Digest: r.Dataset.Digest}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return nil, err
@@ -218,8 +223,11 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 			return nil, errors.Join(runErr, err)
 		}
 		r.report.Stored = after - before
-		if r.report.Stored < r.report.OK {
-			runErr = errors.Join(runErr, fmt.Errorf("%d events were acknowledged but only %d stored", r.report.OK, r.report.Stored))
+		if r.report.Stored < r.report.Acknowledged {
+			runErr = errors.Join(runErr, fmt.Errorf("%d events were acknowledged but only %d stored", r.report.Acknowledged, r.report.Stored))
+		}
+		if r.report.Stored > r.report.Sent {
+			runErr = errors.Join(runErr, fmt.Errorf("%d events were stored but only %d different ones sent", r.report.Stored, r.report.Sent))
 		}
 	}
 	if r.PrometheusURL != "" {
@@ -307,7 +315,8 @@ func (r *Runner) describePostgres(ctx context.Context) error {
 
 func (r *Runner) addIngest(s IngestStage) {
 	r.report.Ingest = append(r.report.Ingest, s)
-	r.report.OK += s.OK
+	r.report.Acknowledged += s.Acknowledged
+	r.report.Sent += s.Sent
 	fmt.Printf("  %-12s target %d/s, ok %.0f/s, %s", s.Name, s.TargetRate, s.EventsPerSecond, s.Latency)
 	if len(s.Failed) > 0 {
 		fmt.Printf(", FAILED: %v", s.Failed)

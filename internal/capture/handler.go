@@ -24,7 +24,8 @@ const Path = "/i/v1/analytics/events"
 
 const maxBodyBytes = 10 << 20
 
-// Results an event can have. "ok" means the batch that holds it was committed.
+// Results an event can have. "ok" means it is committed, by
+// this request or an earlier one with the same uuid.
 const (
 	resultOK    = "ok"
 	resultDrop  = "drop"

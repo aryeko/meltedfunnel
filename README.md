@@ -42,6 +42,10 @@ The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/captu
 `ok` means the event was committed to Postgres. Events from all requests are committed
 together in batches.
 
+Retrying is safe: a project stores each `uuid` once, and later copies are answered `ok`
+and skipped. A database that already holds duplicates, from a version before this rule,
+stops the server from starting until they are deleted.
+
 Count events per day:
 
 ```bash

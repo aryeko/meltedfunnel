@@ -102,6 +102,7 @@ var savedSeries = []struct{ name, query string }{
 	{"query_p99_seconds", `histogram_quantile(0.99, sum by (query, stage) (rate(mf_query_stage_duration_seconds[5s])))`},
 	{"events_per_batch", `histogram_sum(rate(mf_ingest_batch_events[5s])) / histogram_count(rate(mf_ingest_batch_events[5s]))`},
 	{"queued_events", `mf_ingest_queue_events`},
+	{"duplicates_per_second", `rate(mf_ingest_duplicates_total[5s])`},
 	{"db_connections_in_use", `mf_db_connections_in_use`},
 	{"sessions_by_wait", `sum by (wait) (pg_sessions_active)`},
 	{"commits_per_second", `rate(pg_commits_total[5s])`},
