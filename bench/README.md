@@ -17,7 +17,7 @@ stops until you add `REPLACE=1`.
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
 
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (3), `STAGE` (60s),
-`MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
+`START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
 
 ## Comparing indexes
 
@@ -26,8 +26,11 @@ for reads and the cost for writes can be measured for each index alone:
 
 ```bash
 make bench RUN=queries INDEXES=trend REPLACE=1
-make bench RUN=ingest INDEXES=trend,timeline REPLACE=1
+make bench RUN=ingest INDEXES=trend,timeline START=6400 MAX_RATE=51200 REPLACE=1
 ```
+
+`START` skips the low rates, so this ramp has four stages at most. Compare it only with
+runs that used the same `START`: the skipped stages would have added events to the table.
 
 | Name | Index on `events` |
 |---|---|
