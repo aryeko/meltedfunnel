@@ -1,0 +1,308 @@
+package capture_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/metrics"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+)
+
+const (
+	token = "test_token"
+	id1   = "019a0000-0000-7000-8000-000000000001"
+	id2   = "019a0000-0000-7000-8000-000000000002"
+)
+
+type env struct {
+	db      *pgx.Conn
+	store   *postgres.Store
+	handler http.Handler
+}
+
+// setup gives each test its own empty database.
+func setup(t *testing.T) env {
+	t.Helper()
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("TEST_DATABASE_URL is not set; run make test")
+	}
+	ctx := t.Context()
+	admin, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "test_" + strings.ReplaceAll(uuid.New().String(), "-", "")
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Errorf("drop test database: %v", err)
+		}
+		admin.Close(ctx)
+	})
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = name
+
+	m := metrics.New()
+	store, err := postgres.Open(ctx, u.String(), 2, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	if err := store.EnsureProject(ctx, "Test", token); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := capture.NewHandler(ctx, store, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := pgx.Connect(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close(context.Background()) })
+	return env{db, store, handler}
+}
+
+func (e env) stored(t *testing.T) (n int) {
+	t.Helper()
+	if err := e.db.QueryRow(t.Context(), "SELECT count(*) FROM events").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func post(h http.Handler, body string, headers ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", capture.Path, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/json")
+	for i := 0; i < len(headers); i += 2 {
+		if headers[i+1] == "" {
+			r.Header.Del(headers[i])
+		} else {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+type eventResult struct {
+	Result            string `json:"result"`
+	Details           string `json:"details"`
+	DuplicatesDropped int    `json:"duplicates_dropped"`
+}
+
+func results(t *testing.T, w *httptest.ResponseRecorder) map[string]eventResult {
+	t.Helper()
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	var response struct {
+		Results map[string]eventResult `json:"results"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	return response.Results
+}
+
+func batch(events ...string) string {
+	return `{"created_at":"2026-10-19T12:00:00Z","batch":[` + strings.Join(events, ",") + `]}`
+}
+
+// event returns a valid event with some fields replaced. An empty value removes
+// the field.
+func event(id string, changes ...string) string {
+	fields := []string{"event", `"signed_up"`, "uuid", `"` + id + `"`, "distinct_id", `"user_1"`,
+		"timestamp", `"2026-10-19T14:00:00.123+02:00"`, "properties", `{"country":"IL"}`}
+	for i := 0; i < len(changes); i += 2 {
+		found := false
+		for j := 0; j < len(fields); j += 2 {
+			if fields[j] == changes[i] {
+				fields[j+1], found = changes[i+1], true
+			}
+		}
+		if !found {
+			fields = append(fields, changes[i], changes[i+1])
+		}
+	}
+	var parts []string
+	for i := 0; i < len(fields); i += 2 {
+		if fields[i+1] != "" {
+			parts = append(parts, fmt.Sprintf("%q:%s", fields[i], fields[i+1]))
+		}
+	}
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+func TestStoresEvent(t *testing.T) {
+	e := setup(t)
+	before := time.Now().Add(-time.Second)
+	got := results(t, post(e.handler, batch(event(strings.ToUpper(id1)))))
+	if got[id1] != (eventResult{Result: "ok"}) {
+		t.Fatalf("results = %+v", got)
+	}
+
+	var project int64
+	var name, distinctID, country string
+	var timestamp, receivedAt time.Time
+	err := e.db.QueryRow(t.Context(), `SELECT project_id, event, distinct_id, timestamp, received_at,
+		properties->>'country' FROM events WHERE uuid = $1`, id1).
+		Scan(&project, &name, &distinctID, &timestamp, &receivedAt, &country)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project != 1 || name != "signed_up" || distinctID != "user_1" || country != "IL" {
+		t.Errorf("row = %d %q %q %q", project, name, distinctID, country)
+	}
+	if want := time.Date(2026, 10, 19, 12, 0, 0, 123e6, time.UTC); !timestamp.Equal(want) {
+		t.Errorf("timestamp = %v, want %v", timestamp, want)
+	}
+	if receivedAt.Before(before) || receivedAt.After(time.Now().Add(time.Second)) {
+		t.Errorf("received_at = %v", receivedAt)
+	}
+}
+
+func TestRejectsRequest(t *testing.T) {
+	e := setup(t)
+	valid := batch(event(id1))
+	tests := []struct {
+		name    string
+		body    string
+		headers []string
+		status  int
+		code    string
+		says    string
+	}{
+		{"no authorization", valid, []string{"Authorization", ""}, 401, "missing_authorization", ""},
+		{"not bearer", valid, []string{"Authorization", "Basic abc"}, 400, "invalid_header_value", ""},
+		{"unknown token", valid, []string{"Authorization", "Bearer nope"}, 401, "invalid_api_token", ""},
+		{"content type", valid, []string{"Content-Type", "text/plain"}, 415, "unsupported_content_type", ""},
+		{"compressed", valid, []string{"Content-Encoding", "gzip"}, 415, "unsupported_encoding", ""},
+		{"too large", strings.Repeat(" ", 10<<20+1), nil, 413, "request_too_large", ""},
+		{"empty body", " ", nil, 400, "empty_body", ""},
+		{"bad JSON", `{"created_at":`, nil, 400, "request_parsing_error", "invalid JSON"},
+		{"not an object", `[]`, nil, 400, "request_parsing_error", "the body must be an object, got array."},
+		{"no created_at", `{"batch":[]}`, nil, 400, "request_parsing_error", "created_at is missing."},
+		{"bad created_at", `{"created_at":"today","batch":[` + event(id1) + `]}`, nil, 400, "invalid_batch", ""},
+		{"no batch", `{"created_at":"2026-10-19T12:00:00Z"}`, nil, 400, "request_parsing_error", "batch is missing."},
+		{"batch type", `{"created_at":"2026-10-19T12:00:00Z","batch":{}}`, nil, 400, "request_parsing_error", "batch must be an array, got object."},
+		{"empty batch", batch(), nil, 400, "empty_batch", ""},
+		{"wrong type", batch(event(id1), event(id2, "distinct_id", "7")), nil, 400, "request_parsing_error", "batch[1].distinct_id must be a string, got number."},
+		{"missing field", batch(event(id1, "event", "")), nil, 400, "request_parsing_error", "batch[0].event is missing."},
+		{"null field", batch(event(id1, "timestamp", "null")), nil, 400, "request_parsing_error", "batch[0].timestamp is missing."},
+		{"repeated field", batch(`{"event":"a","event":"b"}`), nil, 400, "request_parsing_error", "a field appears twice"},
+		{"empty uuid", batch(event("")), nil, 400, "missing_event_uuid", ""},
+		{"bad uuid", batch(event(id1), event("42")), nil, 400, "invalid_event_uuid", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := post(e.handler, tt.body, tt.headers...)
+			var got struct {
+				Error       string `json:"error"`
+				Description string `json:"error_description"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatalf("body %q: %v", w.Body, err)
+			}
+			if w.Code != tt.status || got.Error != tt.code || !strings.Contains(got.Description, tt.says) {
+				t.Errorf("got %d %+v, want %d %s %q", w.Code, got, tt.status, tt.code, tt.says)
+			}
+		})
+	}
+	if n := e.stored(t); n != 0 {
+		t.Errorf("%d events stored by rejected requests", n)
+	}
+}
+
+func TestDropsOnlyTheBadEvent(t *testing.T) {
+	e := setup(t)
+	long := `"` + strings.Repeat("x", 201) + `"`
+	tests := []struct{ name, field, value, details string }{
+		{"empty name", "event", `""`, "missing_event_name"},
+		{"long name", "event", long, "event_name_too_long"},
+		{"blank distinct_id", "distinct_id", `"  "`, "missing_distinct_id"},
+		{"long distinct_id", "distinct_id", long, "distinct_id_too_large"},
+		{"NUL in distinct_id", "distinct_id", `"a\u0000"`, "invalid_characters"},
+		{"bad timestamp", "timestamp", `"yesterday"`, "invalid_event_timestamp"},
+		{"options type", "options", `[]`, "invalid_options"},
+		{"null properties", "properties", `null`, "malformed_event_properties"},
+		{"properties type", "properties", `"a"`, "malformed_event_properties"},
+		{"NUL in properties", "properties", `{"a":"\u0000"}`, "malformed_event_properties"},
+		{"too big", "properties", `{"a":"` + strings.Repeat("x", 1<<20) + `"}`, "event_too_big"},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := results(t, post(e.handler, batch(event(id1, tt.field, tt.value), event(id2))))
+			if got[id1] != (eventResult{Result: "drop", Details: tt.details}) {
+				t.Errorf("bad event: %+v, want drop %s", got[id1], tt.details)
+			}
+			if got[id2] != (eventResult{Result: "ok"}) {
+				t.Errorf("good event: %+v", got[id2])
+			}
+			if n := e.stored(t); n != i+1 {
+				t.Errorf("%d events stored, want %d", n, i+1)
+			}
+		})
+	}
+}
+
+func TestAcceptsOptionalFields(t *testing.T) {
+	e := setup(t)
+	got := results(t, post(e.handler, batch(
+		event(id1, "properties", ""),
+		event(id2, "options", "null", "session_id", `"s"`, "unknown", "1"))))
+	if got[id1].Result != "ok" || got[id2].Result != "ok" {
+		t.Errorf("results = %+v", got)
+	}
+}
+
+func TestDuplicates(t *testing.T) {
+	e := setup(t)
+	got := results(t, post(e.handler, batch(event(id1), event(strings.ToUpper(id1)), event(id1))))
+	if len(got) != 1 || got[id1] != (eventResult{Result: "ok", DuplicatesDropped: 2}) {
+		t.Errorf("results = %+v", got)
+	}
+	if n := e.stored(t); n != 1 {
+		t.Errorf("%d events stored, want 1", n)
+	}
+
+	// Step 0 does not deduplicate across requests. Step 2 changes this.
+	results(t, post(e.handler, batch(event(id1))))
+	if n := e.stored(t); n != 2 {
+		t.Errorf("%d events stored after a repeated request, want 2", n)
+	}
+}
+
+func TestAsksForRetryWhenDatabaseIsUnavailable(t *testing.T) {
+	e := setup(t)
+	e.store.Close()
+	got := results(t, post(e.handler, batch(event(id1), event(id2, "event", `""`))))
+	if got[id1] != (eventResult{Result: "retry", Details: "not_persisted"}) {
+		t.Errorf("valid event: %+v", got[id1])
+	}
+	if got[id2] != (eventResult{Result: "drop", Details: "missing_event_name"}) {
+		t.Errorf("invalid event: %+v", got[id2])
+	}
+}

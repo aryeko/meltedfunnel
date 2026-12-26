@@ -1,0 +1,97 @@
+# The system under test, plus an optional monitoring stack:
+#   docker compose up -d --build                            server and Postgres
+#   docker compose --profile observability up -d --build    with Prometheus and Grafana
+#
+# Passwords and keys here are for local use. Every port is bound to 127.0.0.1.
+name: meltedfunnel
+
+services:
+  postgres:
+    image: postgres:18.7
+    # Postgres defaults, plus the statistics the benchmark needs.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - track_io_timing=on
+      - -c
+      - track_wal_io_timing=on
+    environment:
+      POSTGRES_USER: meltedfunnel
+      POSTGRES_PASSWORD: meltedfunnel
+      POSTGRES_DB: meltedfunnel
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./observability/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "meltedfunnel"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    cpus: 4
+    mem_limit: 8g
+
+  server:
+    build: .
+    environment:
+      DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
+      POOL_SIZE: "16"
+      # Creates one project on first start. Its write token is sent with events.
+      DEV_PROJECT_TOKEN: mf_dev_token
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:9464:9464" # metrics and Go profiles
+    depends_on:
+      postgres: { condition: service_healthy }
+    cpus: 4
+    mem_limit: 2g
+
+  # Monitoring is capped at 2 CPUs and 2 GB in total, so it cannot take over a run.
+  # Reads container CPU, memory and disk use from Docker's API, and activity from
+  # Postgres. The socket gives this container control of Docker, so do not run
+  # this profile on a shared host.
+  collector:
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otel/config.yaml"]
+    user: "0"
+    volumes:
+      - ./observability/otel/config.yaml:/etc/otel/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    cpus: 0.7
+    mem_limit: 384m
+
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    cpus: 0.8
+    mem_limit: 1g
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    cpus: 0.5
+    mem_limit: 512m
+
+volumes:
+  postgres-data:
+  prometheus-data:
+  grafana-data:

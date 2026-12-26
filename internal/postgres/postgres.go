@@ -1,0 +1,140 @@
+// Package postgres stores projects and events in PostgreSQL.
+package postgres
+
+import (
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"errors"
+	"fmt"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/aryeko/meltedfunnel/internal/metrics"
+)
+
+//go:embed schema.sql
+var schema string
+
+// ErrUnstorable marks an event that Postgres can never store, so retrying it is
+// pointless. A NUL character inside a property is one example.
+var ErrUnstorable = errors.New("event cannot be stored")
+
+// Event is one row of the events table.
+type Event struct {
+	ProjectID  int64
+	UUID       uuid.UUID
+	Name       string
+	DistinctID string
+	Timestamp  time.Time
+	ReceivedAt time.Time
+	Properties []byte // a JSON object
+}
+
+// Store is a pool of connections to one database.
+type Store struct {
+	pool    *pgxpool.Pool
+	metrics *metrics.Metrics
+}
+
+// Open connects and creates any missing tables.
+func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+	// pgx sizes the pool from the CPU count, which would make benchmark results
+	// depend on the machine.
+	cfg.MaxConns = poolSize
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("create pool: %w", err)
+	}
+	if _, err := pool.Exec(ctx, schema); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("create tables: %w", err)
+	}
+	m.WatchPool(func() (inUse, size int32) {
+		s := pool.Stat()
+		return s.AcquiredConns(), s.MaxConns()
+	})
+	return &Store{pool: pool, metrics: m}, nil
+}
+
+// Close waits for borrowed connections and closes the pool.
+func (s *Store) Close() { s.pool.Close() }
+
+// EnsureProject creates a project for token unless one exists.
+func (s *Store) EnsureProject(ctx context.Context, name, token string) error {
+	hash := sha256.Sum256([]byte(token))
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO projects (name, token_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING`, name, hash[:])
+	return err
+}
+
+// ProjectsByToken returns every project ID, keyed by the SHA-256 of its token.
+func (s *Store) ProjectsByToken(ctx context.Context) (map[[sha256.Size]byte]int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT token_hash, id FROM projects`)
+	if err != nil {
+		return nil, err
+	}
+	projects := make(map[[sha256.Size]byte]int64)
+	var hash []byte
+	var id int64
+	_, err = pgx.ForEachRow(rows, []any{&hash, &id}, func() error {
+		if len(hash) != sha256.Size {
+			return fmt.Errorf("project %d has a token hash of %d bytes", id, len(hash))
+		}
+		projects[[sha256.Size]byte(hash)] = id
+		return nil
+	})
+	return projects, err
+}
+
+const insertEvent = `
+INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
+
+// InsertEach stores events one at a time on one connection, each in its own
+// transaction. It returns one error per event, nil where the commit succeeded.
+func (s *Store) InsertEach(ctx context.Context, events []Event) []error {
+	errs := make([]error, len(events))
+	if len(events) == 0 {
+		return errs
+	}
+
+	start := time.Now()
+	conn, err := s.pool.Acquire(ctx)
+	s.metrics.ObserveStage(metrics.StageAcquire, start)
+	if err != nil {
+		for i := range errs {
+			errs[i] = err
+		}
+		return errs
+	}
+	defer conn.Release()
+
+	for i, e := range events {
+		start := time.Now()
+		_, err := conn.Exec(ctx, insertEvent, e.ProjectID, e.Timestamp, e.ReceivedAt,
+			pgtype.UUID{Bytes: e.UUID, Valid: true}, e.Name, e.DistinctID, e.Properties)
+		s.metrics.ObserveStage(metrics.StageInsert, start)
+		errs[i] = classify(err)
+	}
+	return errs
+}
+
+// classify marks errors caused by the event's own data: SQLSTATE class 22 (data
+// exception) and class 54 (program limit exceeded).
+func classify(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.Code[:2] == "22" || pgErr.Code[:2] == "54") {
+		return fmt.Errorf("%w: %w", ErrUnstorable, err)
+	}
+	return err
+}

@@ -1,0 +1,103 @@
+// Package metrics defines what the server reports to Prometheus.
+package metrics
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+// Stages of a capture request, in the order they happen.
+const (
+	StageRead     = "read"     // reading the request body
+	StageValidate = "validate" // parsing and checking the events
+	StageAcquire  = "acquire"  // waiting for a database connection, once per request
+	StageInsert   = "insert"   // one insert and its commit, once per event
+)
+
+// Metrics holds the server's collectors in their own registry.
+type Metrics struct {
+	registry *prometheus.Registry
+	requests *prometheus.HistogramVec
+	inFlight prometheus.Gauge
+	stages   *prometheus.HistogramVec
+	events   *prometheus.CounterVec
+}
+
+// New creates and registers the collectors.
+func New() *Metrics {
+	m := &Metrics{
+		registry: prometheus.NewRegistry(),
+		requests: histogram("mf_http_request_duration_seconds",
+			"Time to answer a request.", "route", "code"),
+		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "mf_http_requests_in_flight", Help: "Requests being answered now."}),
+		stages: histogram("mf_capture_stage_duration_seconds",
+			"Time spent in each stage of a capture request.", "stage"),
+		events: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mf_capture_events_total", Help: "Events received, by result."}, []string{"result"}),
+	}
+	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events,
+		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	return m
+}
+
+// histogram uses native buckets, each at most 10% wider than the last, so a p99
+// is not distorted by bucket limits picked in advance.
+func histogram(name, help string, labels ...string) *prometheus.HistogramVec {
+	return prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name: name, Help: help, NativeHistogramBucketFactor: 1.1}, labels)
+}
+
+// Handler serves the metrics.
+func (m *Metrics) Handler() http.Handler {
+	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
+}
+
+// ObserveStage records the time since start.
+func (m *Metrics) ObserveStage(stage string, start time.Time) {
+	m.stages.WithLabelValues(stage).Observe(time.Since(start).Seconds())
+}
+
+// CountEvent records the result of one event.
+func (m *Metrics) CountEvent(result string) { m.events.WithLabelValues(result).Inc() }
+
+// WatchPool reports the connection pool, read at every scrape.
+func (m *Metrics) WatchPool(stat func() (inUse, size int32)) {
+	m.registry.MustRegister(
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "mf_db_connections_in_use", Help: "Database connections in use."},
+			func() float64 { n, _ := stat(); return float64(n) }),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "mf_db_connections_max", Help: "Size of the connection pool."},
+			func() float64 { _, n := stat(); return float64(n) }))
+}
+
+// Instrument times every request to a route.
+func (m *Metrics) Instrument(route string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.inFlight.Inc()
+		defer m.inFlight.Dec()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		next.ServeHTTP(rec, r)
+		m.requests.WithLabelValues(route, strconv.Itoa(rec.status)).Observe(time.Since(start).Seconds())
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+// Unwrap lets net/http reach the original writer.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
