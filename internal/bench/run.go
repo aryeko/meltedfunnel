@@ -31,6 +31,7 @@ type Runner struct {
 	Host          string // the machine under test
 	Client        string // where the load comes from
 	Connections   int    // most ingest requests open at once
+	Server        string // settings of the server under test
 
 	id        string
 	dir       string
@@ -49,6 +50,7 @@ type Report struct {
 	Commit     string    `json:"commit"`
 	Host       string    `json:"host"`
 	Client     string    `json:"client"`
+	Server     string    `json:"server_settings"`
 	Monitoring bool      `json:"monitoring"`
 
 	Seed          uint64            `json:"seed"`
@@ -173,7 +175,7 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	r.source = source{seed: r.Dataset.Seed + ingestSeedOffset, events: max(r.Dataset.Events, 100_000)}
 	r.client = newIngestClient(r.Connections)
 	r.telemetry = newTelemetry()
-	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host, Client: r.Client, Connections: r.Connections,
+	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host, Client: r.Client, Server: r.Server, Connections: r.Connections,
 		Monitoring: r.PrometheusURL != "", Seed: r.Dataset.Seed, DatasetEvents: r.Dataset.Events, Digest: r.Dataset.Digest}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return nil, err
