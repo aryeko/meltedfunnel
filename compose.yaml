@@ -42,7 +42,8 @@ services:
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
     ports:
-      - "127.0.0.1:8000:8000"
+      # Only a benchmark client on another machine needs a different address here.
+      - "${SERVER_BIND:-127.0.0.1}:8000:8000"
       - "127.0.0.1:9464:9464" # metrics and Go profiles
     depends_on:
       postgres: { condition: service_healthy }
@@ -60,6 +61,7 @@ services:
       PROMETHEUS_URL: ${BENCH_PROMETHEUS_URL-http://prometheus:9090}
       GIT_COMMIT: ${GIT_COMMIT:-}
       HOST_INFO: ${HOST_INFO:-}
+      CLIENT_INFO: in Docker, on the same machine
     # Files it writes then belong to whoever ran make.
     user: ${BENCH_USER:-1000:1000}
     volumes:
@@ -93,6 +95,7 @@ services:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     cpus: 0.8
     mem_limit: 1g
 

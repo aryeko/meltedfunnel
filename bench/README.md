@@ -17,7 +17,33 @@ stops until you add `REPLACE=1`.
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
 
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
-`MAX_RATE` for ingest, and `MONITORING=0` to run without Prometheus and Grafana.
+`MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
+
+## Where the load comes from
+
+By default the client runs in Docker, next to the server. `CLIENT` changes that:
+
+| `CLIENT` | The client runs |
+|---|---|
+| `docker` | In Docker, on the same machine |
+| `local` | On the same machine, outside Docker. Needs Go |
+| `ssh` | On another machine, over SSH. Needs Go here, nothing there |
+
+```bash
+CLIENT=ssh SSH_HOST=user@other-machine SERVER_BIND=192.168.1.10 bench/run.sh ingest
+```
+
+`SERVER_BIND` is this machine's own address on the network. **While the run lasts, anyone
+on that network can reach the server**, and its keys are public, so use a network you
+trust. Postgres, Prometheus and the client's metrics go through SSH and stay private.
+`SSH_OPTS` adds options to `ssh`.
+
+Every run first times 500 requests that never reach the database, one at a time. The
+result, `network` in the report, is the part of each latency that the server's work does
+not explain. On a slow network, `CONNECTIONS` limits the rate too: 256 requests at 8 ms
+each is at most 32,000 requests a second.
+
+`local` and `ssh` have only been used with Docker Desktop on macOS.
 
 ## When something fails
 
@@ -31,7 +57,7 @@ Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
 
 - Events are sent on schedule even when the server is slow, and latency counts from the
   scheduled time. Waiting for each answer first would hide the queue.
-- At most 256 requests are open at once. When a stage ends, requests still waiting are
+- At most `CONNECTIONS` requests are open at once. When a stage ends, requests still waiting are
   not sent, and count as failed with the time they had waited.
 - A p99 needs at least 100 samples.
 - Every query answer is compared with the expected one.

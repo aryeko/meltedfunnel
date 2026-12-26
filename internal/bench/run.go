@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,7 +28,9 @@ type Runner struct {
 	ResultsDir    string
 	Dataset       *Dataset
 	Commit        string
-	Host          string
+	Host          string // the machine under test
+	Client        string // where the load comes from
+	Connections   int    // most ingest requests open at once
 
 	id        string
 	dir       string
@@ -45,6 +48,7 @@ type Report struct {
 	Ended      time.Time `json:"ended"`
 	Commit     string    `json:"commit"`
 	Host       string    `json:"host"`
+	Client     string    `json:"client"`
 	Monitoring bool      `json:"monitoring"`
 
 	Seed          uint64            `json:"seed"`
@@ -52,6 +56,11 @@ type Report struct {
 	Digest        string            `json:"digest"`
 	Postgres      string            `json:"postgres"`
 	Settings      map[string]string `json:"postgres_settings"` // those not at their default
+
+	// Network times requests that the server answers without the database, sent one
+	// at a time before the run. It is the part of every latency that is not work.
+	Network     Latency `json:"network"`
+	Connections int     `json:"connections"`
 
 	Batch  int           `json:"batch,omitzero"`
 	Ingest []IngestStage `json:"ingest,omitzero"`
@@ -161,15 +170,19 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	r.id = started.Format("20060102-150405-") + kind
 	r.dir = filepath.Join(r.ResultsDir, r.id)
 	r.source = source{seed: r.Dataset.Seed + ingestSeedOffset, events: max(r.Dataset.Events, 100_000)}
-	r.client = newIngestClient()
+	r.client = newIngestClient(r.Connections)
 	r.telemetry = newTelemetry()
-	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host,
+	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host, Client: r.Client, Connections: r.Connections,
 		Monitoring: r.PrometheusURL != "", Seed: r.Dataset.Seed, DatasetEvents: r.Dataset.Events, Digest: r.Dataset.Digest}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return nil, err
 	}
 	if err := waitForServer(ctx, r.ServerURL); err != nil {
 		return nil, fmt.Errorf("server not reachable: %w", err)
+	}
+	var err error
+	if r.report.Network, err = r.checkNetwork(ctx); err != nil {
+		return nil, fmt.Errorf("network check: %w", err)
 	}
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
@@ -181,12 +194,11 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	// Counting reads the whole table into the cache, so query runs must not do it.
 	before := 0
 	if ingests {
-		var err error
 		if before, err = r.countEvents(ctx); err != nil {
 			return nil, err
 		}
 	}
-	fmt.Printf("run %s\n", r.id)
+	fmt.Printf("run %s\n  %-12s %s\n", r.id, "network", r.report.Network)
 	runErr := body()
 	r.report.Ended = time.Now().UTC()
 
@@ -219,6 +231,30 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	}
 	report := r.report // the runner reuses its own
 	return &report, runErr
+}
+
+const networkSamples = 500
+
+// checkNetwork asks for a page that does not exist, on one connection.
+func (r *Runner) checkNetwork(ctx context.Context) (Latency, error) {
+	samples := make([]time.Duration, networkSamples)
+	for i := range samples {
+		q, err := http.NewRequestWithContext(ctx, "GET", r.ServerURL+"/", nil)
+		if err != nil {
+			return Latency{}, err
+		}
+		start := time.Now()
+		response, err := r.client.Do(q)
+		if err != nil {
+			return Latency{}, err
+		}
+		_, err = io.Copy(io.Discard, response.Body)
+		samples[i] = time.Since(start)
+		if err := errors.Join(err, response.Body.Close()); err != nil {
+			return Latency{}, err
+		}
+	}
+	return summarize(samples), nil
 }
 
 func (r *Runner) countEvents(ctx context.Context) (n int, err error) {
