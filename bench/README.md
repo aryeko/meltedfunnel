@@ -43,7 +43,8 @@ result, `network` in the report, is the part of each latency that the server's w
 not explain. On a slow network, `CONNECTIONS` limits the rate too: 256 requests at 8 ms
 each is at most 32,000 requests a second.
 
-`local` and `ssh` have only been used with Docker Desktop on macOS.
+`local` and `ssh` have only been used with Docker Desktop on macOS. On Linux,
+Prometheus cannot reach a client outside Docker yet, so add `MONITORING=0` there.
 
 ## When something fails
 

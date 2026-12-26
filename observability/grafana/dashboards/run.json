@@ -675,8 +675,8 @@
     },
     {
       "type": "timeseries",
-      "title": "CPU cores used",
-      "description": "",
+      "title": "CPU used, % of its cap",
+      "description": "100% is each container's own CPU cap from compose.yaml, not the whole machine.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -689,8 +689,9 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "percentunit",
           "min": 0,
+          "max": 1,
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 0,
@@ -715,7 +716,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(sum by (container_name) (rate(container_cpu_usage_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9, \"name\", \"$1\", \"container_name\", \"meltedfunnel-(.*)-1\")",
+          "expr": "label_replace(sum by (container_name) (rate(container_cpu_usage_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9 / sum by (container_name) (container_cpu_limit), \"name\", \"$1\", \"container_name\", \"meltedfunnel-(.*)-1\")",
           "legendFormat": "{{name}}"
         }
       ],

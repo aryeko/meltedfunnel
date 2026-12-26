@@ -3,6 +3,7 @@ receivers:
     collection_interval: 5s
     metrics:
       container.cpu.throttling_data.throttled_time: { enabled: true }
+      container.cpu.limit: { enabled: true }
 
   sql_query:
     driver: postgres
