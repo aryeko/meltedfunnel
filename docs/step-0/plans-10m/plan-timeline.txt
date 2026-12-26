@@ -1,0 +1,25 @@
+Limit  (cost=454810.28..454822.04 rows=101 width=238) (actual time=233.795..235.490 rows=101.00 loops=1)
+  Buffers: shared hit=16045 read=353851
+  I/O Timings: shared read=21.546
+  ->  Gather Merge  (cost=454810.28..459674.15 rows=41762 width=238) (actual time=233.794..235.485 rows=101.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=16045 read=353851
+        I/O Timings: shared read=21.546
+        ->  Sort  (cost=453810.25..453853.76 rows=17401 width=238) (actual time=232.774..232.779 rows=76.00 loops=3)
+              Sort Key: "timestamp" DESC, uuid DESC
+              Sort Method: top-N heapsort  Memory: 111kB
+              Buffers: shared hit=16045 read=353851
+              I/O Timings: shared read=21.546
+              Worker 0:  Sort Method: top-N heapsort  Memory: 107kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 111kB
+              ->  Parallel Seq Scan on events  (cost=0.00..453143.95 rows=17401 width=238) (actual time=0.039..230.535 rows=11509.67 loops=3)
+                    Filter: (("timestamp" > '2026-06-29 23:59:59+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (distinct_id = 'user_1'::text))
+                    Rows Removed by Filter: 3321824
+                    Buffers: shared hit=15953 read=353851
+                    I/O Timings: shared read=21.546
+Planning:
+  Buffers: shared hit=17 read=3
+  I/O Timings: shared read=0.016
+Planning Time: 0.112 ms
+Execution Time: 235.507 ms

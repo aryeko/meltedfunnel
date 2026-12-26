@@ -1,0 +1,26 @@
+GroupAggregate  (cost=494716.62..614700.61 rows=895627 width=16) (actual time=268.540..344.844 rows=90.00 loops=1)
+  Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+  Buffers: shared hit=16038 read=353842, temp read=1318 written=1321
+  I/O Timings: shared read=4.857, temp read=0.970 write=13.747
+  ->  Gather Merge  (cost=494716.62..599027.14 rows=895627 width=8) (actual time=267.699..320.543 rows=895933.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=16038 read=353842, temp read=1318 written=1321
+        I/O Timings: shared read=4.857, temp read=0.970 write=13.747
+        ->  Sort  (cost=493716.59..494649.54 rows=373178 width=8) (actual time=266.723..277.909 rows=298644.33 loops=3)
+              Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+              Sort Method: external merge  Disk: 3472kB
+              Buffers: shared hit=16038 read=353842, temp read=1318 written=1321
+              I/O Timings: shared read=4.857, temp read=0.970 write=13.747
+              Worker 0:  Sort Method: external merge  Disk: 3600kB
+              Worker 1:  Sort Method: external merge  Disk: 3472kB
+              ->  Parallel Seq Scan on events  (cost=0.00..454076.90 rows=373178 width=8) (actual time=0.108..242.361 rows=298644.33 loops=3)
+                    Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                    Rows Removed by Filter: 3034689
+                    Buffers: shared hit=15962 read=353842
+                    I/O Timings: shared read=4.857
+Planning:
+  Buffers: shared hit=47 read=19
+  I/O Timings: shared read=0.142
+Planning Time: 0.275 ms
+Execution Time: 345.193 ms

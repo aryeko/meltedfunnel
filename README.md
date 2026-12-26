@@ -3,8 +3,13 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** step 0, in progress. Events can be stored and queried, and the benchmark is
-ready. No results have been published yet. The dashboard for end users comes later.
+**Status:** step 0 is done. The dashboard for end users comes later.
+
+| Step | What it is | Ingest held | Slowest query at 10M events |
+|---|---|---|---|
+| [0](docs/step-0/README.md) | One Postgres table, one insert per event | 25,600 events/s | 1.3 s |
+
+Each step has a git tag, such as `step-0`, and a write-up with its results.
 
 ## Run it
 
