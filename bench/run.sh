@@ -12,6 +12,8 @@ STAGE=${STAGE:-60s}
 MONITORING=${MONITORING:-1}
 RATE=${RATE:-}
 MAX_RATE=${MAX_RATE:-409600}
+CLIENT=${CLIENT:-docker}
+CONNECTIONS=${CONNECTIONS:-256}
 
 case $run in
   ingest | batch | queries) ;;
@@ -19,14 +21,35 @@ case $run in
   *) sed -n '2,3p' "$0" >&2; exit 2 ;;
 esac
 
+describe_machine='if [ "$(uname)" = Darwin ]; then
+  echo "$(sysctl -n machdep.cpu.brand_string), $(($(sysctl -n hw.memsize) >> 30)) GB, macOS $(sw_vers -productVersion)"
+else
+  echo "$(awk -F": " "/model name/ { print \$2; exit }" /proc/cpuinfo), $(free -g | awk "/Mem/ { print \$2 }") GB, $(uname -sr)"
+fi'
+
 export BENCH_USER="$(id -u):$(id -g)"
 export GIT_COMMIT="$(git describe --always --dirty --abbrev=12)"
-if [[ $(uname) == Darwin ]]; then
-  machine="$(sysctl -n machdep.cpu.brand_string), $(($(sysctl -n hw.memsize) >> 30)) GB, macOS $(sw_vers -productVersion)"
-else
-  machine="$(awk -F': ' '/model name/ { print $2; exit }' /proc/cpuinfo), $(free -g | awk '/Mem/ { print $2 }') GB, $(uname -sr)"
-fi
-export HOST_INFO="$machine; Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
+export HOST_INFO="$(sh -c "$describe_machine"); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
+mkdir -p bench/out
+
+case $CLIENT in
+  docker | local) ;;
+  ssh)
+    : "${SSH_HOST:?set SSH_HOST to user@host}" "${SERVER_BIND:?set SERVER_BIND to the address of this machine on the network}"
+    export SERVER_BIND
+    sockets="$(mktemp -d /tmp/bench.XXXXXX)"
+    tunnel="$sockets/tunnel"
+    # Afterwards the server is reachable only from this machine again.
+    cleanup() {
+      ssh -S "$tunnel" -O exit "$SSH_HOST" || true
+      rm -rf "$sockets"
+      unset SERVER_BIND
+      docker compose up -d server
+    }
+    trap cleanup EXIT
+    ;;
+  *) echo "CLIENT must be docker, local or ssh" >&2; exit 2 ;;
+esac
 
 if [[ $MONITORING == 1 ]]; then
   docker compose --profile observability up -d --build
@@ -37,10 +60,64 @@ else
   docker compose up -d --build
 fi
 docker compose build bench
-mkdir -p bench/out
 
 # --use-aliases lets Prometheus find the container by name.
 bench() { docker compose run --rm -T --use-aliases bench "$@"; }
+
+# client_env sets client_vars for a load client outside Docker, which reaches
+# everything through published ports. Arguments: data directory, server, client.
+client_env() {
+  local prometheus=http://127.0.0.1:9090
+  [[ $MONITORING == 1 ]] || prometheus=
+  client_vars=(
+    DATABASE_URL=postgres://meltedfunnel:meltedfunnel@127.0.0.1:5433/meltedfunnel
+    DATASET_FILE="$1/dataset.json"
+    SERVER_URL="http://$2:8000"
+    CLIENT_INFO="$3"
+    PROMETHEUS_URL="$prometheus"
+    METRICS_ADDR=127.0.0.1:9467
+    GIT_COMMIT="$GIT_COMMIT"
+    HOST_INFO="$HOST_INFO"
+  )
+}
+
+# measure runs the load client: in Docker, on this machine outside Docker, or on
+# another machine over SSH.
+case $CLIENT in
+  docker) measure() { bench "$@"; } ;;
+  local)
+    CGO_ENABLED=0 go build -o bench/out/bench ./cmd/bench
+    client_env "$PWD/bench/out" 127.0.0.1 "outside Docker, on the same machine"
+    measure() { env "${client_vars[@]}" bench/out/bench "$@"; }
+    ;;
+  ssh)
+    # Load goes straight to the server. The tunnel carries only what surrounds a
+    # run: Postgres and Prometheus for the client, and its metrics for Prometheus.
+    ssh -f -N -M -S "$tunnel" -o BatchMode=yes -o ExitOnForwardFailure=yes ${SSH_OPTS:-} \
+      -R 127.0.0.1:5433:127.0.0.1:5433 -R 127.0.0.1:9090:127.0.0.1:9090 \
+      -L 127.0.0.1:9467:127.0.0.1:9467 "$SSH_HOST"
+    remote() { ssh -S "$tunnel" -o BatchMode=yes "$SSH_HOST" "$@"; }
+
+    read -r os arch <<<"$(remote uname -sm </dev/null)"
+    case $arch in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
+    CGO_ENABLED=0 GOOS="$(tr '[:upper:]' '[:lower:]' <<<"$os")" GOARCH=$arch \
+      go build -o bench/out/bench-remote ./cmd/bench
+    dir="$(remote 'mkdir -p ~/.cache/meltedfunnel-bench && cd ~/.cache/meltedfunnel-bench && pwd' </dev/null)"
+    remote "rm -f '$dir/bench' && cat > '$dir/bench' && chmod +x '$dir/bench'" <bench/out/bench-remote
+    client_env "$dir" "$SERVER_BIND" "$(remote "$describe_machine" </dev/null), over the network"
+
+    awake=
+    [[ $os == Darwin ]] && awake="caffeinate -i"
+    measure() {
+      local failed=0
+      remote "cat > '$dir/dataset.json'" <bench/out/dataset.json
+      remote "$awake $(printf '%q ' env "${client_vars[@]}" "$dir/bench" "$@")" </dev/null || failed=$?
+      # Copies the results here, also those of a run that failed.
+      remote "cd '$dir' && mkdir -p results && tar -cf - results && rm -r results" </dev/null | tar -xf - -C bench/out
+      return $failed
+    }
+    ;;
+esac
 
 # The first load refuses to delete existing events unless REPLACE=1.
 replace=
@@ -67,25 +144,25 @@ for ((i = 1; i <= REPEATS; i++)); do
   case $run in
     ingest)
       load
-      bench ingest -batch 1 -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -batch 1 -stage "$STAGE" -max "$MAX_RATE"
       ;;
     batch)
       load
-      bench ingest -batch 10 -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -batch 10 -stage "$STAGE" -max "$MAX_RATE"
       load
       # 100 events a second would be one request a second: too few for a p99.
-      bench ingest -batch 100 -start 400 -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -batch 100 -start 400 -stage "$STAGE" -max "$MAX_RATE"
       ;;
     queries)
       for query in trend unique_users breakdown timeline; do
         empty_caches
-        bench cold -query "$query"
+        measure cold -query "$query"
       done
-      bench warm
+      measure warm
       ;;
     mixed)
       load
-      bench mixed -rate "$RATE" -stage "$STAGE"
+      measure mixed -connections "$CONNECTIONS" -rate "$RATE" -stage "$STAGE"
       ;;
   esac
 done

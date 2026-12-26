@@ -24,7 +24,6 @@ const (
 	minThroughput    = 0.99
 	maxGeneratorLag  = 25 * time.Millisecond
 	requestTimeout   = 10 * time.Second
-	ingestWorkers    = 256
 	preparedRequests = 1024
 )
 
@@ -96,9 +95,9 @@ func (s *source) next(batch int) request {
 	return request{append(b, `]}`...), projectToken(project)}
 }
 
-func newIngestClient() *http.Client {
+func newIngestClient(connections int) *http.Client {
 	return &http.Client{Timeout: requestTimeout, Transport: &http.Transport{
-		MaxIdleConns: ingestWorkers, MaxIdleConnsPerHost: ingestWorkers, MaxConnsPerHost: ingestWorkers}}
+		MaxIdleConns: connections, MaxIdleConnsPerHost: connections, MaxConnsPerHost: connections}}
 }
 
 // ingest sends events at a fixed rate, whether or not the server keeps up. Latency
@@ -143,7 +142,7 @@ func (r *Runner) ingest(ctx context.Context, name string, rate, batch int, lengt
 	start := time.Now()
 
 	var workers sync.WaitGroup
-	for range ingestWorkers {
+	for range r.Connections {
 		workers.Go(func() {
 			for j := range due {
 				s := &samples[j.index]

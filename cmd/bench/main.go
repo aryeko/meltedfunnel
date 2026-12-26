@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -59,11 +60,15 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	start := flags.Int("start", 100, "first rate, in events per second")
 	maxRate := flags.Int("max", 409_600, "highest rate, in events per second")
 	batch := flags.Int("batch", 1, "events in each request")
+	connections := flags.Int("connections", 256, "most ingest requests open at once")
 	rate := flags.Int("rate", 0, "events per second for a mixed run")
 	clients := flags.String("clients", "1,4,16", "query clients for each stage of a mixed run")
 	name := flags.String("query", "", "query for a cold run: "+strings.Join(bench.QueryNames, ", "))
 	flags.Parse(args)
 
+	if *connections < 1 {
+		return errors.New("-connections must be at least 1")
+	}
 	d, err := readDataset(file)
 	if err != nil {
 		return err
@@ -72,11 +77,13 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		ServerURL:     os.Getenv("SERVER_URL"),
 		PrometheusURL: os.Getenv("PROMETHEUS_URL"),
-		MetricsAddr:   ":9467",
+		MetricsAddr:   cmp.Or(os.Getenv("METRICS_ADDR"), ":9467"),
 		ResultsDir:    filepath.Join(filepath.Dir(file), "results"),
 		Dataset:       d,
 		Commit:        os.Getenv("GIT_COMMIT"),
 		Host:          os.Getenv("HOST_INFO"),
+		Client:        os.Getenv("CLIENT_INFO"),
+		Connections:   *connections,
 	}
 	var report *bench.Report
 	switch command {

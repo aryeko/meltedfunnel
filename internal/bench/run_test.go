@@ -93,7 +93,7 @@ func TestLatencyIncludesQueueing(t *testing.T) {
 		w.Write([]byte(`{"results":{"a":{"result":"ok"}}}`))
 	}))
 	defer server.Close()
-	r := &Runner{ServerURL: server.URL, dir: t.TempDir(), client: newIngestClient(),
+	r := &Runner{ServerURL: server.URL, dir: t.TempDir(), client: newIngestClient(256), Connections: 256,
 		telemetry: newTelemetry(), source: source{events: 100_000}}
 
 	s, err := r.ingest(t.Context(), "slow", 20, 1, 5*time.Second)
@@ -168,7 +168,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	mux.Handle("POST "+query.Path, queries)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	r := &Runner{DatabaseURL: url, ServerURL: server.URL, MetricsAddr: "127.0.0.1:0", ResultsDir: t.TempDir(), Dataset: dataset}
+	r := &Runner{DatabaseURL: url, ServerURL: server.URL, MetricsAddr: "127.0.0.1:0", ResultsDir: t.TempDir(), Dataset: dataset, Connections: 32}
 
 	ramp, err := r.Ramp(ctx, 200, 400, 2, time.Second)
 	if err != nil {
@@ -184,6 +184,9 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	warm, err := r.Warm(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if ramp.Network.Samples != networkSamples {
+		t.Errorf("network check has %d samples", ramp.Network.Samples)
 	}
 	if len(mixed.Ingest) != 2 || len(mixed.Queries) != 4 || len(warm.Queries) != 4 {
 		t.Errorf("stages: %d ingest, %d mixed queries, %d warm queries", len(mixed.Ingest), len(mixed.Queries), len(warm.Queries))
