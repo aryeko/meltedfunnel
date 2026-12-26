@@ -57,4 +57,4 @@ A rough path, not a commitment. Benchmarks decide what comes next.
 
 ## Status
 
-Step 0 is being built. Language: Go, for both the ingest API and the load generator.
+Step 0 is done; see [docs/step-0](docs/step-0/README.md). Language: Go, for both the ingest API and the load generator.

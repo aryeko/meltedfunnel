@@ -80,6 +80,5 @@ Each run gets a folder in `bench/out/results/`, which git ignores:
 
 Published numbers come from `report.json`. The dashboard link printed after a run
 explains them: it shows load, latency, Postgres and the machine on one time axis, with
-each run
-marked by name. The timeline at the top shows when each run started and ended, and the
-"Benchmark stages" switch marks the stages too.
+each run marked by name. The timeline at the top shows when each run started and ended,
+and the "Benchmark stages" switch marks the stages too.
