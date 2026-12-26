@@ -1,0 +1,193 @@
+// Package query answers four product questions over HTTP. It follows a subset of
+// PostHog's query API: https://posthog.com/docs/api/query
+package query
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+)
+
+// Path is where the handler is served.
+const Path = "/api/projects/{project_id}/query/{$}"
+
+const (
+	maxBodyBytes = 1 << 20
+	timeout      = 60 * time.Second
+)
+
+// Handler answers query requests.
+type Handler struct {
+	store    *postgres.Store
+	projects map[[sha256.Size]byte]int64
+}
+
+// NewHandler loads the projects once, so checking a key costs no query.
+func NewHandler(ctx context.Context, store *postgres.Store) (*Handler, error) {
+	projects, err := store.ProjectsByReadKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Handler{store: store, projects: projects}, nil
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	projectID, ok := h.projects[sha256.Sum256([]byte(key))]
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication_error", "authentication_failed",
+			"Authorization must be Bearer <read key>")
+		return
+	}
+	if r.PathValue("project_id") != strconv.FormatInt(projectID, 10) {
+		writeError(w, http.StatusForbidden, "authentication_error", "permission_denied",
+			"the read key is for another project")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_error", "invalid_input",
+			"the body could not be read, or is over 1 MB")
+		return
+	}
+	parsed, err := parse(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_error", "invalid_input", err.Error())
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	var response any
+	switch q := parsed.(type) {
+	case trend:
+		response, err = h.trend(ctx, projectID, q)
+	case timeline:
+		response, err = h.timeline(ctx, projectID, q)
+	}
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, response)
+	// Postgres reports a cancelled query with its own error, so ask the context.
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, "server_error", "query_timeout",
+			"the query was stopped after "+timeout.String())
+	default:
+		slog.Error("query failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "server_error", "error", "the query failed")
+	}
+}
+
+type trendResponse struct {
+	Results []any `json:"results"`
+	HasMore bool  `json:"hasMore"`
+}
+
+// series is a line: one number for each day or week.
+type series struct {
+	Label string   `json:"label"`
+	Count int64    `json:"count"` // the sum of Data, as in PostHog, even for users
+	Data  []int64  `json:"data"`
+	Days  []string `json:"days"`
+}
+
+// total is one value of a breakdown. PostHog leaves its series fields empty.
+type total struct {
+	Label           string   `json:"label"`
+	BreakdownValue  string   `json:"breakdown_value"`
+	AggregatedValue int64    `json:"aggregated_value"`
+	Count           int64    `json:"count"`
+	Data            []int64  `json:"data"`
+	Days            []string `json:"days"`
+}
+
+func (h *Handler) trend(ctx context.Context, projectID int64, q trend) (trendResponse, error) {
+	if q.property != "" {
+		return h.breakdown(ctx, projectID, q)
+	}
+	if q.users {
+		buckets, err := h.store.UsersPerWeek(ctx, projectID, q.from, q.to)
+		daysSinceMonday := (int(q.from.Weekday()) + 6) % 7
+		s := fill("All events", buckets, q.from.AddDate(0, 0, -daysSinceMonday), q.to, 7)
+		return trendResponse{Results: []any{s}}, err
+	}
+	buckets, err := h.store.EventsPerDay(ctx, projectID, q.event, q.from, q.to)
+	return trendResponse{Results: []any{fill(q.event, buckets, q.from, q.to, 1)}}, err
+}
+
+// fill turns buckets into a series with a zero where there were no events.
+func fill(label string, buckets []postgres.Bucket, from, to time.Time, stepDays int) series {
+	counts := make(map[string]int64, len(buckets))
+	for _, b := range buckets {
+		counts[b.Start.UTC().Format(time.DateOnly)] = b.Count
+	}
+	s := series{Label: label}
+	for day := from; day.Before(to); day = day.AddDate(0, 0, stepDays) {
+		key := day.Format(time.DateOnly)
+		s.Days = append(s.Days, key)
+		s.Data = append(s.Data, counts[key])
+		s.Count += counts[key]
+	}
+	return s
+}
+
+func (h *Handler) breakdown(ctx context.Context, projectID int64, q trend) (trendResponse, error) {
+	// One extra row shows whether there are more.
+	values, err := h.store.TopValues(ctx, projectID, q.event, q.property, q.from, q.to, q.limit+1)
+	response := trendResponse{Results: []any{}, HasMore: len(values) > q.limit}
+	for _, v := range values[:min(len(values), q.limit)] {
+		response.Results = append(response.Results,
+			total{Label: v.Value, BreakdownValue: v.Value, AggregatedValue: v.Count})
+	}
+	return response, err
+}
+
+type timelineResponse struct {
+	Columns []string `json:"columns"`
+	Results [][]any  `json:"results"`
+	HasMore bool     `json:"hasMore"`
+	Limit   int      `json:"limit"`
+	Offset  int      `json:"offset"`
+}
+
+func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (timelineResponse, error) {
+	events, err := h.store.UserTimeline(ctx, projectID, q.distinctID, q.after, q.before, q.limit+1)
+	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.limit, Limit: q.limit}
+	for _, e := range events[:min(len(events), q.limit)] {
+		values := map[string]any{
+			"uuid":        e.UUID,
+			"event":       e.Name,
+			"distinct_id": e.DistinctID,
+			"timestamp":   e.Timestamp.UTC(),
+			"properties":  jsontext.Value(e.Properties),
+		}
+		row := make([]any, len(q.columns))
+		for i, column := range q.columns {
+			row[i] = values[column]
+		}
+		response.Results = append(response.Results, row)
+	}
+	return response, err
+}
+
+func writeError(w http.ResponseWriter, status int, kind, code, detail string) {
+	writeJSON(w, status, map[string]any{"type": kind, "code": code, "detail": detail, "attr": nil})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.MarshalWrite(w, body); err != nil {
+		slog.Debug("response not sent", "error", err)
+	}
+}

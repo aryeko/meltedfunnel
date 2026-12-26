@@ -3,8 +3,8 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** step 0, in progress. Events can be sent and stored. Queries, the
-benchmark and the dashboard for end users do not exist yet.
+**Status:** step 0, in progress. Events can be stored and queried. The benchmark and
+the dashboard for end users do not exist yet.
 
 ## Run it
 
@@ -34,6 +34,43 @@ curl http://localhost:8000/i/v1/analytics/events \
 
 The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/capture-v1).
 `ok` means the event was committed to Postgres.
+
+Count events per day:
+
+```bash
+curl http://localhost:8000/api/projects/1/query/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  -d '{"query": {
+    "kind": "TrendsQuery",
+    "dateRange": {"date_from": "2026-12-20", "date_to": "2026-12-26"},
+    "series": [{"kind": "EventsNode", "event": "signed_up", "math": "total"}]
+  }}'
+```
+
+Four queries are supported, with field names from PostHog's query API. Any other
+field returns `400`, because ignoring a filter would return a wrong number that looks
+right.
+
+| Question | How to ask |
+|---|---|
+| Events per day | `TrendsQuery` as above |
+| Active users per week | `"interval": "week"`, `"event": null`, `"math": "dau"` |
+| Top values of a property | Add `"trendsFilter": {"display": "ActionsBarValue"}` and `"breakdownFilter": {"breakdown": "country", "breakdown_limit": 10, "breakdown_hide_other_aggregation": true}` |
+| One user's latest events | `EventsQuery`, shown below |
+
+```bash
+curl http://localhost:8000/api/projects/1/query/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  -d '{"query": {
+    "kind": "EventsQuery",
+    "select": ["timestamp", "event", "properties"],
+    "properties": [{"key": "distinct_id", "type": "event_metadata", "operator": "exact", "value": "user_123"}],
+    "after": "2026-12-01T00:00:00Z",
+    "before": "2027-01-01T00:00:00Z"
+  }}'
+```
+
+Days and weeks are in UTC, and weeks start on Monday.
 
 ## Watch it
 

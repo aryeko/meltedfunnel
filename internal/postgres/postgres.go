@@ -69,17 +69,28 @@ func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (
 // Close waits for borrowed connections and closes the pool.
 func (s *Store) Close() { s.pool.Close() }
 
-// EnsureProject creates a project for token unless one exists.
-func (s *Store) EnsureProject(ctx context.Context, name, token string) error {
-	hash := sha256.Sum256([]byte(token))
+// EnsureProject creates a project with this write token and read key unless one
+// of them is already in use.
+func (s *Store) EnsureProject(ctx context.Context, name, token, readKey string) error {
+	tokenHash, keyHash := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(readKey))
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO projects (name, token_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING`, name, hash[:])
+		`INSERT INTO projects (name, token_hash, read_key_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		name, tokenHash[:], keyHash[:])
 	return err
 }
 
-// ProjectsByToken returns every project ID, keyed by the SHA-256 of its token.
+// ProjectsByToken returns every project ID, keyed by the SHA-256 of its write token.
 func (s *Store) ProjectsByToken(ctx context.Context) (map[[sha256.Size]byte]int64, error) {
-	rows, err := s.pool.Query(ctx, `SELECT token_hash, id FROM projects`)
+	return s.projects(ctx, `SELECT token_hash, id FROM projects`)
+}
+
+// ProjectsByReadKey returns every project ID, keyed by the SHA-256 of its read key.
+func (s *Store) ProjectsByReadKey(ctx context.Context) (map[[sha256.Size]byte]int64, error) {
+	return s.projects(ctx, `SELECT read_key_hash, id FROM projects`)
+}
+
+func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte]int64, error) {
+	rows, err := s.pool.Query(ctx, sql)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +99,7 @@ func (s *Store) ProjectsByToken(ctx context.Context) (map[[sha256.Size]byte]int6
 	var id int64
 	_, err = pgx.ForEachRow(rows, []any{&hash, &id}, func() error {
 		if len(hash) != sha256.Size {
-			return fmt.Errorf("project %d has a token hash of %d bytes", id, len(hash))
+			return fmt.Errorf("project %d has a key hash of %d bytes", id, len(hash))
 		}
 		projects[[sha256.Size]byte(hash)] = id
 		return nil

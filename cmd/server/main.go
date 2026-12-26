@@ -17,6 +17,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
+	"github.com/aryeko/meltedfunnel/internal/query"
 )
 
 func main() {
@@ -42,7 +43,10 @@ func run() error {
 	defer store.Close()
 
 	if token := os.Getenv("DEV_PROJECT_TOKEN"); token != "" {
-		if err := store.EnsureProject(ctx, "Development", token); err != nil {
+		if os.Getenv("DEV_PROJECT_READ_KEY") == "" {
+			return errors.New("DEV_PROJECT_TOKEN needs DEV_PROJECT_READ_KEY")
+		}
+		if err := store.EnsureProject(ctx, "Development", token, os.Getenv("DEV_PROJECT_READ_KEY")); err != nil {
 			return fmt.Errorf("create development project: %w", err)
 		}
 	}
@@ -51,8 +55,14 @@ func run() error {
 		return fmt.Errorf("load projects: %w", err)
 	}
 
+	queryHandler, err := query.NewHandler(ctx, store)
+	if err != nil {
+		return fmt.Errorf("load projects: %w", err)
+	}
+
 	api := http.NewServeMux()
 	api.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
+	api.Handle("POST "+query.Path, m.Instrument("query", queryHandler))
 
 	// Metrics and profiles have their own port, so the API can be exposed alone.
 	internal := http.NewServeMux()
