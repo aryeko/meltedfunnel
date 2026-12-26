@@ -32,6 +32,8 @@ fi'
 export BENCH_USER="$(id -u):$(id -g)"
 export GIT_COMMIT="$(git describe --always --dirty --abbrev=12)"
 export HOST_INFO="$(sh -c "$describe_machine"); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
+export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-}
+export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS"
 mkdir -p bench/out
 
 case $CLIENT in
@@ -80,6 +82,7 @@ client_env() {
     METRICS_ADDR=127.0.0.1:9467
     GIT_COMMIT="$GIT_COMMIT"
     HOST_INFO="$HOST_INFO"
+    SERVER_SETTINGS="$SERVER_SETTINGS"
   )
 }
 

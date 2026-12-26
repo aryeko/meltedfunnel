@@ -19,6 +19,14 @@ stops until you add `REPLACE=1`.
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
 
+To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
+`DB_PARAMS` sets Postgres settings for its sessions. `DB_PARAMS=synchronous_commit=off`
+shows what waiting for the disk costs. It can lose acknowledged events in a crash, so it
+is not a setting to keep. `report.json` records both.
+
+`BENCH_CPUS` (4) caps the client in Docker. If a run is invalid because the generator fell
+behind, raise it, and compare only runs that used the same value.
+
 ## Comparing indexes
 
 The server creates no index on events. `INDEXES` adds candidates for one run, so the gain

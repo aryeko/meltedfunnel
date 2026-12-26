@@ -85,6 +85,7 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		Host:          os.Getenv("HOST_INFO"),
 		Client:        os.Getenv("CLIENT_INFO"),
 		Connections:   *connections,
+		Server:        os.Getenv("SERVER_SETTINGS"),
 	}
 	var report *bench.Report
 	switch command {
