@@ -90,8 +90,9 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 	for i, name := range names {
 		l := summarize(latencies[i])
 		results[i].Name, results[i].Clients, results[i].Latency = name, clients, l
-		results[i].Failed = len(results[i].Errors) > 0 || l.P99 == nil && l.P50 > ms(maxQueryP99) ||
-			l.P99 != nil && *l.P99 > ms(maxQueryP99)
+		// Too few samples means the time ran out, so the answers were too slow.
+		results[i].Failed = len(results[i].Errors) > 0 || l.Samples < samples ||
+			l.P99 == nil && l.P50 > ms(maxQueryP99) || l.P99 != nil && *l.P99 > ms(maxQueryP99)
 	}
 	return results, ctx.Err()
 }

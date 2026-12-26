@@ -14,6 +14,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ingestSeedOffset makes a run send other events than the dataset holds, but the same
+// ones every time.
+const ingestSeedOffset = 1_000_000
+
 // Runner runs one benchmark and saves what it measured.
 type Runner struct {
 	DatabaseURL   string
@@ -156,7 +160,7 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	started := time.Now().UTC()
 	r.id = started.Format("20060102-150405-") + kind
 	r.dir = filepath.Join(r.ResultsDir, r.id)
-	r.source = source{seed: r.Dataset.Seed + uint64(started.Unix()), events: max(r.Dataset.Events, 100_000)}
+	r.source = source{seed: r.Dataset.Seed + ingestSeedOffset, events: max(r.Dataset.Events, 100_000)}
 	r.client = newIngestClient()
 	r.telemetry = newTelemetry()
 	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host,

@@ -125,6 +125,9 @@ func (r *Runner) ingest(ctx context.Context, name string, rate, batch int, lengt
 		}
 	}()
 	for len(prepared) < min(n, preparedRequests) {
+		if err := ctx.Err(); err != nil {
+			return IngestStage{}, err
+		}
 		time.Sleep(time.Millisecond)
 	}
 

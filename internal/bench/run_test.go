@@ -116,6 +116,32 @@ func TestLatencyIncludesQueueing(t *testing.T) {
 	}
 }
 
+func TestStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := &Runner{telemetry: newTelemetry(), source: source{events: 100_000}}
+	if _, err := r.ingest(ctx, "cancelled", 1000, 1, time.Minute); err == nil {
+		t.Error("a cancelled stage returned no error")
+	}
+}
+
+func TestTooFewQuerySamplesFail(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(20 * time.Millisecond)
+		w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	r := &Runner{ServerURL: server.URL, telemetry: newTelemetry(), Dataset: &Dataset{
+		Checks: []Check{{Name: "timeline/busy", Want: []byte(`{}`)}}}}
+	results, err := r.queries(t.Context(), []string{"timeline"}, 1, 100, 200*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := results[0]; !q.Failed || q.Latency.Samples == 0 || len(q.Errors) > 0 {
+		t.Errorf("result = %+v, want a failure without errors", q)
+	}
+}
+
 func TestRunsAgainstTheServer(t *testing.T) {
 	ctx := t.Context()
 	url := postgrestest.NewDatabase(t)

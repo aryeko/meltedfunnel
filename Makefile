@@ -20,12 +20,8 @@ bench: ## Run a benchmark: RUN=ingest, batch, queries or mixed. See bench/README
 
 load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 deletes all events first
 	docker compose build bench
-<<<<<<< HEAD
 	mkdir -p bench/out
-	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(REPLACE),-replace)
-=======
 	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(filter 1,$(REPLACE)),-replace)
->>>>>>> step-0-generator
 	docker compose restart server
 	$(MAKE) verify
 
