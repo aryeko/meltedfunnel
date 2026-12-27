@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -91,6 +92,13 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	}
 	if err := bench.CompareDatabases(ctx, url, clickHouseURL); err != nil {
 		t.Error(err)
+	}
+	kept, err := bench.Loaded(ctx, url, 1, 50_000, func(int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Digest != dataset.Digest || !reflect.DeepEqual(kept.Checks, dataset.Checks) {
+		t.Error("the answers for loaded events differ from those worked out while loading")
 	}
 
 	handler, err := query.NewHandler(ctx, store, columns, 4)

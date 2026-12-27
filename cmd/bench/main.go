@@ -21,6 +21,7 @@ import (
 
 const usage = `usage:
   bench load -events <count> [-seed <n>] [-replace]    fill the events table; stop the server first
+  bench load -events <count> [-seed <n>] -keep         work out the answers for events that are already there
   bench verify                                         wait until all is copied, check the answers
   bench ingest [-start <n>] [-max <n>] [-batch <n>]    double the event rate until it fails
   bench warm                                           time each query, data cached
@@ -143,11 +144,17 @@ func load(ctx context.Context, file string, args []string) error {
 	events := flags.Int("events", 0, "number of events")
 	seed := flags.Uint64("seed", 1, "the same seed and count give the same events")
 	replace := flags.Bool("replace", false, "delete ALL existing events first")
+	keep := flags.Bool("keep", false, "the databases hold this dataset already: only work out its answers")
 	flags.Parse(args)
 
-	d, err := bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *replace, func(n int) {
-		fmt.Printf("%d of %d events\n", n, *events)
-	})
+	progress := func(n int) { fmt.Printf("%d of %d events\n", n, *events) }
+	var d *bench.Dataset
+	var err error
+	if *keep {
+		d, err = bench.Loaded(ctx, os.Getenv("DATABASE_URL"), *seed, *events, progress)
+	} else {
+		d, err = bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *replace, progress)
+	}
 	if errors.Is(err, bench.ErrNotEmpty) {
 		return fmt.Errorf("%w; to delete every event in it, add -replace", err)
 	}

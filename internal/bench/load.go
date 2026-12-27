@@ -104,10 +104,46 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 		return nil, fmt.Errorf("vacuum: %w", err)
 	}
 
+	return describe(ctx, conn, g, a, seed, count, ids, keys)
+}
+
+// Loaded describes a dataset that both databases already hold, without writing any event.
+// It generates all events again to work out the answers. The checks fail if the databases
+// hold something else.
+func Loaded(ctx context.Context, databaseURL string, seed uint64, count int, progress func(int)) (*Dataset, error) {
+	if count < 1 || count > maxEvents {
+		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
+	}
+	ids, keys, err := ensureProjects(ctx, databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("find projects: %w", err)
+	}
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	g := NewGenerator(seed, count)
+	a := newAnswers(g)
+	for done := 1; ; done++ {
+		e := g.Next()
+		if e == nil {
+			break
+		}
+		a.add(e)
+		if done%1_000_000 == 0 {
+			progress(done)
+		}
+	}
+	return describe(ctx, conn, g, a, seed, count, ids, keys)
+}
+
+func describe(ctx context.Context, conn *pgx.Conn, g *Generator, a *answers, seed uint64, count int, ids [projectCount]int64, keys [projectCount]string) (*Dataset, error) {
 	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
 	if err := conn.QueryRow(ctx, `SELECT sum(pg_table_size(relid))::bigint FROM pg_partition_tree('events')`).Scan(&d.TableBytes); err != nil {
 		return nil, err
 	}
+	var err error
 	if d.Indexes, err = readIndexes(ctx, conn); err != nil {
 		return nil, fmt.Errorf("read indexes: %w", err)
 	}

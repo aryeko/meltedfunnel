@@ -156,7 +156,14 @@ empty_caches() {
   docker compose up -d server
 }
 
-[[ $run == queries ]] && load # queries change nothing, so one load is enough
+# Queries change nothing, so one load is enough. KEEP=1 uses the events that are already
+# there, such as after an upgrade. They must be those of EVENTS and SEED.
+if [[ $run == queries && ${KEEP:-} == 1 ]]; then
+  bench load -events "$EVENTS" -seed "$SEED" -keep
+  bench verify
+elif [[ $run == queries ]]; then
+  load
+fi
 for ((i = 1; i <= REPEATS; i++)); do
   echo "== $run, repeat $i of $REPEATS"
   case $run in

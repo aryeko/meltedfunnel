@@ -19,6 +19,7 @@ stops until you add `REPLACE=1`.
 
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
+`KEEP=1` lets `queries` use the events that are already stored, such as after an upgrade.
 
 To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
 `DB_PARAMS` sets Postgres settings for its sessions. `DB_PARAMS=synchronous_commit=off`
