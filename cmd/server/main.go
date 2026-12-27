@@ -44,7 +44,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	wait, err := time.ParseDuration(env("BATCH_WAIT", "10ms"))
+	wait, err := time.ParseDuration(env("BATCH_WAIT", "0s"))
 	if err != nil || wait < 0 {
 		return errors.New("BATCH_WAIT must be a duration such as 10ms, or 0s")
 	}

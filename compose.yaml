@@ -43,7 +43,7 @@ services:
       # first event may wait for others.
       WRITERS: ${WRITERS:-4}
       MAX_BATCH: ${MAX_BATCH:-1000}
-      BATCH_WAIT: ${BATCH_WAIT:-10ms}
+      BATCH_WAIT: ${BATCH_WAIT:-0s}
       # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
@@ -76,7 +76,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     cpus: ${BENCH_CPUS:-4}
-    mem_limit: 2g
+    mem_limit: 4g
 
   # Monitoring is capped at 2 CPUs and 2 GB in total, so it cannot take over a run.
   # Reads container CPU, memory and disk use from Docker's API, and activity from
