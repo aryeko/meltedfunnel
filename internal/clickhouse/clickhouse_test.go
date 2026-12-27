@@ -21,7 +21,7 @@ func TestCompletesAPartlyStoredBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
-	if err := store.CreateTable(t.Context()); err != nil {
+	if err := store.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	const total = 350

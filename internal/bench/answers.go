@@ -34,11 +34,19 @@ type answers struct {
 	counts [projectCount][][][days]int64
 	// browsers is the same with browsers instead of countries.
 	browsers [projectCount][][][days]int64
-	// active holds one bit per user, by project and week.
+	// person returns the user whom a user's events belong to.
+	person func(user int) int
+	// active holds one bit per person with any event, by project and week.
 	active [projectCount][weeks][]uint64
-	// latest holds the last events of a few users in each project.
+	// signedUp is the same for people who signed up, for the first time or again.
+	signedUp [projectCount][weeks][]uint64
+	funnels  []*funnel
+	// latest holds the last events of a few users in each project, and of one person.
 	latest [projectCount]map[int][]timelineEvent
 }
+
+// busyPerson is the key in latest of the person that the busiest user is.
+const busyPerson = -1
 
 type timelineEvent struct {
 	uuid       string
@@ -47,8 +55,12 @@ type timelineEvent struct {
 	properties jsontext.Value
 }
 
-func newAnswers(g *Generator) *answers {
-	a := &answers{}
+// newAnswers expects the logins of eachLogin if logins is set.
+func newAnswers(g *Generator, logins bool) *answers {
+	a := &answers{person: func(user int) int { return user }, funnels: newFunnels(g.userCounts())}
+	if logins {
+		a.person = personOf
+	}
 	for p := range projectCount {
 		a.counts[p] = make([][][days]int64, len(eventNames))
 		a.browsers[p] = make([][][days]int64, len(eventNames))
@@ -59,9 +71,10 @@ func newAnswers(g *Generator) *answers {
 		users := len(g.users[p])
 		for w := range weeks {
 			a.active[p][w] = make([]uint64, users/64+1)
+			a.signedUp[p][w] = make([]uint64, users/64+1)
 		}
 		// The busiest user, one in the middle and the quietest.
-		a.latest[p] = map[int][]timelineEvent{0: nil, users / 2: nil, users - 1: nil}
+		a.latest[p] = map[int][]timelineEvent{0: nil, users / 2: nil, users - 1: nil, busyPerson: nil}
 	}
 	return a
 }
@@ -70,14 +83,29 @@ func (a *answers) add(e *Event) {
 	day := int(e.Timestamp.Sub(firstDay) / (24 * time.Hour))
 	a.counts[e.Project][e.Name][e.Country][day]++
 	a.browsers[e.Project][e.Name][e.Browser][day]++
-	a.active[e.Project][(day+1)/7][e.User/64] |= 1 << (e.User % 64) // firstDay is a Tuesday
+	person, week := a.person(e.User), (day+1)/7 // firstDay is a Tuesday
+	a.active[e.Project][week][person/64] |= 1 << (person % 64)
+	if e.Name == signedUp {
+		a.signedUp[e.Project][week][person/64] |= 1 << (person % 64)
+	}
+	for _, f := range a.funnels {
+		f.add(e.Project, person, e.Name, e.Timestamp.Sub(firstDay))
+	}
+	a.addLatest(e, e.User)
+	if person == a.person(0) {
+		a.addLatest(e, busyPerson)
+	}
+}
 
-	if events, ok := a.latest[e.Project][e.User]; ok {
+var signedUp = nameIndex("signed_up")
+
+func (a *answers) addLatest(e *Event, key int) {
+	if events, ok := a.latest[e.Project][key]; ok {
 		// Events come in time order, so only the last ones are needed.
 		if len(events) > 2*timelineLimit {
 			events = slices.Delete(events, 0, len(events)-timelineLimit)
 		}
-		a.latest[e.Project][e.User] = append(events, timelineEvent{e.UUID.String(), eventNames[e.Name],
+		a.latest[e.Project][key] = append(events, timelineEvent{e.UUID.String(), eventNames[e.Name],
 			e.Timestamp, slices.Clone(e.Properties)})
 	}
 }
@@ -111,23 +139,33 @@ func (a *answers) checks(ids [projectCount]int64, keys [projectCount]string) ([]
 					breakdown(a.browsers[p][n], browsers, r.from))
 			}
 			add("unique_users/"+r.name, trendRequest(r.from, nil, "dau", "week"), a.uniqueUsers(p, r.from))
+			add("retention/"+r.name, retentionRequest(r.from), a.retention(p, r.from))
+		}
+		for _, f := range a.funnels {
+			add(f.name, f.request(), f.answer(p))
 		}
 		users := make([]int, 0, len(a.latest[p]))
 		for user := range a.latest[p] {
-			users = append(users, user)
+			if user != busyPerson {
+				users = append(users, user)
+			}
 		}
 		slices.Sort(users)
-		for i, user := range users {
-			add("timeline/"+[]string{"busy", "middle", "quiet"}[i], object{
+		timeline := func(name, filter string, value any, key int) {
+			add(name, object{
 				"kind":   "EventsQuery",
 				"select": []string{"uuid", "event", "timestamp", "properties"},
-				"properties": []object{{"key": "distinct_id", "type": "event_metadata",
-					"operator": "exact", "value": distinctID(user)}},
+				filter:   value,
 				"after":  firstDay.Add(-time.Second),
 				"before": firstDay.AddDate(0, 0, days),
 				"limit":  timelineLimit,
-			}, a.timeline(p, user))
+			}, a.timeline(p, key))
 		}
+		for i, user := range users {
+			timeline("timeline/"+[]string{"busy", "middle", "quiet"}[i], "properties", []object{{"key": "distinct_id",
+				"type": "event_metadata", "operator": "exact", "value": distinctID(user)}}, user)
+		}
+		timeline("person_timeline/busy", "personId", distinctID(0), busyPerson)
 	}
 	return checks, failed
 }
@@ -213,8 +251,8 @@ func breakdown(counts [][days]int64, values []string, from int) object {
 	return object{"hasMore": len(rows) > breakdownLimit, "results": results}
 }
 
-func (a *answers) timeline(project, user int) object {
-	events := a.latest[project][user]
+func (a *answers) timeline(project, key int) object {
+	events := a.latest[project][key]
 	results := [][]any{}
 	for i := len(events) - 1; i >= 0 && len(results) < timelineLimit; i-- {
 		e := events[i]

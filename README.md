@@ -3,7 +3,7 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 to 4 are done. The dashboard for end users comes later.
+**Status:** steps 0 to 5 are done. The dashboard for end users comes later.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
@@ -12,6 +12,7 @@ load, fix it, repeat.
 | [2](docs/step-2/README.md) | Many events per commit; a retry is stored once | 51,200 events/s | Not measured again |
 | [3](docs/step-3/README.md) | Running totals, weekly partitions, a third index, 4 queries at once | 25,600 events/s | 15 ms |
 | [4](docs/step-4/README.md) | ClickHouse answers queries, Postgres accepts events | 25,600 events/s | 43 ms |
+| [5](docs/step-5/README.md) | Funnels, retention, and several IDs per person | Not measured again | 61 ms |
 
 From step 2 the load client has 8 CPUs instead of 4. Measured the same way, step 1 held
 25,600 events/s.
@@ -21,6 +22,9 @@ clients querying, where step 2 stored 576. One of its three runs just missed 25,
 
 Step 4 is slower on the queries that step 3 counted in advance, but fast on any other: at 100M
 events, a breakdown by browser takes 0.4 s instead of about 7. Queries no longer slow down ingest.
+
+Step 5's slowest query is a funnel with 10 steps. At 100M events, a three-step funnel takes 0.24 s
+and weekly retention 0.57 s.
 
 Each step has a git tag, such as `step-0`, and a write-up with its results.
 
@@ -72,7 +76,7 @@ curl http://localhost:8000/api/projects/1/query/ \
   }}'
 ```
 
-Four queries are supported, with field names from PostHog's query API. Any other
+These queries are supported, with field names from PostHog's query API. Any other
 field returns `400`, because ignoring a filter would return a wrong number that looks
 right.
 
@@ -82,6 +86,8 @@ right.
 | Active users per week | `"interval": "week"`, `"event": null`, `"math": "dau"` |
 | Top values of a property | Add `"trendsFilter": {"display": "ActionsBarValue"}` and `"breakdownFilter": {"breakdown": "country", "breakdown_limit": 10, "breakdown_hide_other_aggregation": true}` |
 | One user's latest events | `EventsQuery`, shown below |
+| Funnel | `FunnelsQuery`, shown below |
+| Weekly retention | `RetentionQuery`, shown below |
 
 ```bash
 curl http://localhost:8000/api/projects/1/query/ \
@@ -95,10 +101,66 @@ curl http://localhost:8000/api/projects/1/query/ \
   }}'
 ```
 
+How many people view a page, then sign up, then order, within 7 days of the view:
+
+```bash
+curl http://localhost:8000/api/projects/1/query/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  -d '{"query": {
+    "kind": "FunnelsQuery",
+    "dateRange": {"date_from": "2026-12-01", "date_to": "2026-12-31"},
+    "series": [
+      {"kind": "EventsNode", "event": "page_viewed"},
+      {"kind": "EventsNode", "event": "signed_up"},
+      {"kind": "EventsNode", "event": "order_completed"}
+    ],
+    "funnelsFilter": {"funnelWindowInterval": 7, "funnelWindowIntervalUnit": "day"}
+  }}'
+```
+
+How many of the people who first signed up in each week came back in later weeks:
+
+```bash
+curl http://localhost:8000/api/projects/1/query/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  -d '{"query": {
+    "kind": "RetentionQuery",
+    "dateRange": {"date_from": "2026-11-30", "date_to": "2026-12-27"},
+    "retentionFilter": {
+      "period": "Week",
+      "totalIntervals": 8,
+      "retentionType": "retention_first_ever_occurrence",
+      "targetEntity": {"id": "signed_up", "type": "events"},
+      "returningEntity": {"id": null, "type": "events"}
+    }
+  }}'
+```
+
 Days and weeks are in UTC, and weeks start on Monday.
+
+## One person, several IDs
+
+Before someone logs in, an app sends their events with a random ID. When they log in, send
+`$identify` with the known ID and the random one:
+
+```json
+{"event": "$identify", "distinct_id": "user_123", "properties": {"$anon_distinct_id": "anon-7"}}
+```
+
+From about a second later, active users, funnels and retention count both IDs as one person,
+also for past events. An `EventsQuery` with `"personId": "user_123"` in place of
+`properties` returns the events of all their IDs.
+
+An ID that already belongs to a known user is not merged into another one, so two people
+who share a computer stay two people.
+
+## Storage and limits
 
 Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
 to change that, or to `0` to keep everything in both.
+
+One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
+`QUERY_MEMORY_MB` to change it.
 
 ## Watch it
 
@@ -124,7 +186,7 @@ projects, users and event names have most of the events. The same `SEED` and `EV
 always give the same events.
 
 It then waits until ClickHouse has them all, checks that both databases hold the same
-events, and runs 340 queries over HTTP and compares each answer with one worked out while
+events, and runs 540 queries over HTTP and compares each answer with one worked out while
 generating, without SQL. `make verify` repeats these checks,
 but a later `make up` lets Postgres drop these old events, unless you set `KEEP_WEEKS=0`.
 

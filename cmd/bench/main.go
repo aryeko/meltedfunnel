@@ -22,11 +22,12 @@ import (
 const usage = `usage:
   bench load -events <count> [-seed <n>] [-replace]    fill the events table; stop the server first
   bench load -events <count> [-seed <n>] -keep         work out the answers for events that are already there
+  bench load ... -logins                               also add logins, which give some people several IDs
   bench verify                                         wait until all is copied, check the answers
   bench ingest [-start <n>] [-max <n>] [-batch <n>]    double the event rate until it fails
-  bench warm                                           time each query, data cached
+  bench warm [-query <names>] [-clients <n>]           time each query, data cached
   bench cold -query <name>                             time one query once
-  bench mixed -rate <n> [-clients 1,4,16]              queries while events arrive
+  bench mixed -rate <n> [-clients 1,4,16] [-query ...] queries while events arrive
 
 Use bench/run.sh for a real run: it also reloads the data and empties the caches.
 `
@@ -64,8 +65,8 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	connections := flags.Int("connections", 256, "most ingest requests open at once")
 	repeatEvery := flags.Int("repeat-every", 0, "send every n-th request a second time instead of a new one")
 	rate := flags.Int("rate", 0, "events per second for a mixed run")
-	clients := flags.String("clients", "1,4,16", "query clients for each stage of a mixed run")
-	name := flags.String("query", "", "query for a cold run: "+strings.Join(bench.QueryNames, ", ")+" or browsers")
+	clients := flags.String("clients", "", "query clients: one number for a warm run (1), or one for each stage of a mixed run (1,4,16)")
+	query := flags.String("query", "", "queries, separated by commas: "+strings.Join(bench.AllNames(), ", "))
 	flags.Parse(args)
 
 	if *repeatEvery < 0 || *repeatEvery == 1 {
@@ -73,6 +74,12 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	}
 	if *connections < 1 {
 		return errors.New("-connections must be at least 1")
+	}
+	names := func(fallback []string) []string {
+		if *query == "" {
+			return fallback
+		}
+		return strings.Split(*query, ",")
 	}
 	d, err := readDataset(file)
 	if err != nil {
@@ -101,12 +108,19 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		}
 		report, err = r.Ramp(ctx, *start, *maxRate, *batch, *stage)
 	case "warm":
-		report, err = r.Warm(ctx)
+		n, err := strconv.Atoi(cmp.Or(*clients, "1"))
+		if err != nil || n < 1 {
+			return errors.New("-clients must be a number from 1")
+		}
+		report, err = r.Warm(ctx, names(bench.AloneNames), n)
+		if err != nil {
+			return err
+		}
 	case "cold":
-		report, err = r.Cold(ctx, *name)
+		report, err = r.Cold(ctx, *query)
 	case "mixed":
 		var counts []int
-		for c := range strings.SplitSeq(*clients, ",") {
+		for c := range strings.SplitSeq(cmp.Or(*clients, "1,4,16"), ",") {
 			n, err := strconv.Atoi(c)
 			if err != nil || n < 1 {
 				return errors.New("-clients must be numbers from 1, such as 1,4,16")
@@ -116,7 +130,7 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		if *rate < 1 {
 			return errors.New("-rate is required: half of what the ingest run held")
 		}
-		report, err = r.Mixed(ctx, *rate, counts, *stage)
+		report, err = r.Mixed(ctx, *rate, names(bench.QueryNames), counts, *stage)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", command)
@@ -145,21 +159,29 @@ func load(ctx context.Context, file string, args []string) error {
 	seed := flags.Uint64("seed", 1, "the same seed and count give the same events")
 	replace := flags.Bool("replace", false, "delete ALL existing events first")
 	keep := flags.Bool("keep", false, "the databases hold this dataset already: only work out its answers")
+	logins := flags.Bool("logins", false, "add logins, if they are not there yet, so that three in ten IDs belong to another ID's person")
 	flags.Parse(args)
 
 	progress := func(n int) { fmt.Printf("%d of %d events\n", n, *events) }
 	var d *bench.Dataset
 	var err error
 	if *keep {
-		d, err = bench.Loaded(ctx, os.Getenv("DATABASE_URL"), *seed, *events, progress)
+		d, err = bench.Loaded(ctx, os.Getenv("DATABASE_URL"), *seed, *events, *logins, progress)
 	} else {
-		d, err = bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *replace, progress)
+		d, err = bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *logins, *replace, progress)
 	}
 	if errors.Is(err, bench.ErrNotEmpty) {
 		return fmt.Errorf("%w; to delete every event in it, add -replace", err)
 	}
 	if err != nil {
 		return err
+	}
+	if *logins {
+		added, err := bench.AddLogins(ctx, os.Getenv("DATABASE_URL"), *seed, *events)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("added %d logins\n", added)
 	}
 	data, err := json.Marshal(d, jsontext.WithIndent("  "))
 	if err != nil {

@@ -23,6 +23,7 @@ type Dataset struct {
 	Seed       uint64  `json:"seed"`
 	Events     int     `json:"events"`
 	Digest     string  `json:"digest"`
+	Logins     bool    `json:"logins"`      // whether three in ten IDs belong to another ID's person
 	TableBytes int64   `json:"table_bytes"` // in Postgres, without indexes
 	Indexes    []Index `json:"indexes"`     // in Postgres
 	Checks     []Check `json:"checks"`
@@ -34,8 +35,8 @@ var ErrNotEmpty = errors.New("the events table is not empty")
 // Load fills the events table with a dataset. It writes with COPY, not through the
 // API, which would take hours for a large one. Existing events are deleted from both
 // databases if replace is set. No server may be running. The next one copies the events
-// to ClickHouse.
-func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, count int, replace bool, progress func(int)) (*Dataset, error) {
+// to ClickHouse. logins says that AddLogins follows, which changes the answers.
+func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, count int, logins, replace bool, progress func(int)) (*Dataset, error) {
 	if count < 1 || count > maxEvents {
 		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
 	}
@@ -53,12 +54,12 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 		return nil, err
 	}
 	defer columns.Close()
-	if err := columns.CreateTable(ctx); err != nil {
-		return nil, fmt.Errorf("create ClickHouse table: %w", err)
+	if err := columns.CreateTables(ctx); err != nil {
+		return nil, fmt.Errorf("create ClickHouse tables: %w", err)
 	}
 
 	g := NewGenerator(seed, count)
-	a := newAnswers(g)
+	a := newAnswers(g, logins)
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM events)").Scan(&exists); err != nil {
@@ -104,13 +105,13 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 		return nil, fmt.Errorf("vacuum: %w", err)
 	}
 
-	return describe(ctx, conn, g, a, seed, count, ids, keys)
+	return describe(ctx, conn, g, a, seed, count, logins, ids, keys)
 }
 
 // Loaded describes a dataset that both databases already hold, without writing any event.
 // It generates all events again to work out the answers. The checks fail if the databases
-// hold something else.
-func Loaded(ctx context.Context, databaseURL string, seed uint64, count int, progress func(int)) (*Dataset, error) {
+// hold something else, or if logins does not say whether they have those of AddLogins.
+func Loaded(ctx context.Context, databaseURL string, seed uint64, count int, logins bool, progress func(int)) (*Dataset, error) {
 	if count < 1 || count > maxEvents {
 		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
 	}
@@ -124,7 +125,7 @@ func Loaded(ctx context.Context, databaseURL string, seed uint64, count int, pro
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
 	g := NewGenerator(seed, count)
-	a := newAnswers(g)
+	a := newAnswers(g, logins)
 	for done := 1; ; done++ {
 		e := g.Next()
 		if e == nil {
@@ -135,11 +136,11 @@ func Loaded(ctx context.Context, databaseURL string, seed uint64, count int, pro
 			progress(done)
 		}
 	}
-	return describe(ctx, conn, g, a, seed, count, ids, keys)
+	return describe(ctx, conn, g, a, seed, count, logins, ids, keys)
 }
 
-func describe(ctx context.Context, conn *pgx.Conn, g *Generator, a *answers, seed uint64, count int, ids [projectCount]int64, keys [projectCount]string) (*Dataset, error) {
-	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
+func describe(ctx context.Context, conn *pgx.Conn, g *Generator, a *answers, seed uint64, count int, logins bool, ids [projectCount]int64, keys [projectCount]string) (*Dataset, error) {
+	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest(), Logins: logins}
 	if err := conn.QueryRow(ctx, `SELECT sum(pg_table_size(relid))::bigint FROM pg_partition_tree('events')`).Scan(&d.TableBytes); err != nil {
 		return nil, err
 	}

@@ -58,7 +58,7 @@ func (s *Store) Explain(ctx context.Context, sql string, args ...any) ([]string,
 		return nil, err
 	}
 	id := uuid.New().String()
-	rows, err := s.conn.Query(clickhouse.Context(ctx, clickhouse.WithQueryID(id)), sql, args...)
+	rows, err := s.conn.Query(s.limited(ctx, clickhouse.WithQueryID(id)), sql, args...)
 	if err != nil {
 		return nil, err
 	}

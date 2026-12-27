@@ -17,15 +17,15 @@ down: ## Stop everything, keeping the data
 	docker compose --profile observability down
 
 bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed or outage. See bench/README.md
-	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) bench/run.sh $(RUN)
+	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) LOGINS=$(LOGINS) bench/run.sh $(RUN)
 
 # The events are months old, so by default the server would drop them from Postgres.
 load: export KEEP_WEEKS = 0
-load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 deletes all events first
+load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 deletes all events first, LOGINS=1 adds logins
 	docker compose build bench
 	mkdir -p bench/out
 	docker compose stop server
-	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(filter 1,$(REPLACE)),-replace)
+	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(filter 1,$(LOGINS)),-logins) $(if $(filter 1,$(REPLACE)),-replace)
 	docker compose up -d server
 	$(MAKE) verify
 

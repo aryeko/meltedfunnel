@@ -211,9 +211,9 @@ func (c *CopySource) Read(ctx context.Context, b *Batch, f func(*Event) error) e
 	return err
 }
 
-// Finish records that ClickHouse has all events of a batch.
-func (c *CopySource) Finish(ctx context.Context, b *Batch, events uint64) error {
-	return pgx.BeginFunc(ctx, c.conn, func(tx pgx.Tx) error {
+// Finish records that ClickHouse has all events of a batch, and applies its logins.
+func (c *CopySource) Finish(ctx context.Context, b *Batch, events uint64) (results LinkResults, err error) {
+	err = pgx.BeginFunc(ctx, c.conn, func(tx pgx.Tx) error {
 		if b.Old {
 			if _, err := tx.Exec(ctx, `UPDATE copy_old_weeks SET next_page = to_page, to_page = NULL WHERE partition = $1`, b.table); err != nil {
 				return err
@@ -222,13 +222,24 @@ func (c *CopySource) Finish(ctx context.Context, b *Batch, events uint64) error 
 				return err
 			}
 		}
-		done, err := tx.Exec(ctx, `UPDATE copy_state SET copied = copied + $1,
-			copied_below = coalesce(copying_below, copied_below), copying_below = NULL WHERE batch = $2`, events, b.number)
-		if err == nil && done.RowsAffected() != 1 {
-			err = fmt.Errorf("batch %d is not the last one", b.number)
+		var linked bool
+		err := tx.QueryRow(ctx, `UPDATE copy_state SET copied = copied + $1,
+			copied_below = coalesce(copying_below, copied_below), copying_below = NULL
+			WHERE batch = $2 RETURNING logins_linked`, events, b.number).Scan(&linked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("batch %d is not the last one", b.number)
 		}
+		if err != nil || b.Old || !linked {
+			return err
+		}
+		logins, err := batchLogins(ctx, tx, b)
+		if err != nil {
+			return err
+		}
+		results, err = applyLogins(ctx, tx, logins)
 		return err
 	})
+	return results, err
 }
 
 // WeekCount describes the copied events of one project and week. Two databases that have
@@ -258,12 +269,13 @@ func WeekCounts(ctx context.Context, conn *pgx.Conn) ([]WeekCount, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[WeekCount])
 }
 
-// WaitUntilCopied returns once ClickHouse has every event that is stored now.
+// WaitUntilCopied returns once ClickHouse has every event that is stored now, and every link.
 func WaitUntilCopied(ctx context.Context, conn *pgx.Conn) error {
 	for {
 		var done bool
 		err := conn.QueryRow(ctx, `
-			SELECT NOT EXISTS (SELECT FROM copy_old_weeks) AND copying_below IS NULL AND NOT EXISTS (
+			SELECT NOT EXISTS (SELECT FROM copy_old_weeks) AND copying_below IS NULL
+				AND logins_linked AND links_sent = links_version AND NOT EXISTS (
 				SELECT FROM events WHERE stored_xid >= copied_below AND stored_xid > '0')
 			FROM copy_state`).Scan(&done)
 		if err != nil || done {

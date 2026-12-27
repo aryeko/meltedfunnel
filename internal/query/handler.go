@@ -1,4 +1,4 @@
-// Package query answers four product questions over HTTP. It follows a subset of
+// Package query answers product questions over HTTP. It follows a subset of
 // PostHog's query API: https://posthog.com/docs/api/query
 package query
 
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
 
@@ -26,8 +27,8 @@ const (
 	timeout      = 60 * time.Second
 )
 
-// Store answers the four questions.
-type Store interface {
+// store answers the questions that Postgres can answer too.
+type store interface {
 	EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time) ([]postgres.Bucket, error)
 	UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time) ([]postgres.Bucket, error)
 	TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, limit int) ([]postgres.ValueCount, error)
@@ -37,7 +38,7 @@ type Store interface {
 // Handler answers query requests.
 type Handler struct {
 	postgres *postgres.Store
-	events   Store
+	events   *clickhouse.Store
 	projects map[[sha256.Size]byte]int64
 	running  chan struct{} // holds one value for each query that runs now
 }
@@ -45,7 +46,7 @@ type Handler struct {
 // NewHandler loads the projects once, so checking a key costs no query. Queries go to events,
 // or to Postgres while that has events that are not copied yet. At most maxQueries run at
 // once, which leaves CPU for storing events. Others wait.
-func NewHandler(ctx context.Context, pg *postgres.Store, events Store, maxQueries int) (*Handler, error) {
+func NewHandler(ctx context.Context, pg *postgres.Store, events *clickhouse.Store, maxQueries int) (*Handler, error) {
 	projects, err := pg.ProjectsByReadKey(ctx)
 	if err != nil {
 		return nil, err
@@ -88,6 +89,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			response, err = h.trend(ctx, projectID, q)
 		case timeline:
 			response, err = h.timeline(ctx, projectID, q)
+		case funnel:
+			response, err = h.funnel(ctx, projectID, q)
+		case retention:
+			response, err = h.retention(ctx, projectID, q)
 		}
 		<-h.running
 	case <-ctx.Done():
@@ -100,13 +105,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "server_error", "query_timeout",
 			"the query was stopped after "+timeout.String())
+	case errors.Is(err, errUpgrading):
+		writeError(w, http.StatusServiceUnavailable, "server_error", "upgrading",
+			"this query works once all events from before the upgrade are copied")
+	case errors.Is(err, clickhouse.ErrTooMuchMemory):
+		slog.Warn("query stopped", "error", err)
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "query_memory_limit",
+			"the query needs too much memory: try a shorter dateRange, or fewer or rarer events")
 	default:
 		slog.Error("query failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "server_error", "error", "the query failed")
 	}
 }
 
-func (h *Handler) store() Store {
+// errUpgrading means that only ClickHouse can answer, and it does not have all events yet.
+var errUpgrading = errors.New("events from before the upgrade are still being copied")
+
+func (h *Handler) store() store {
 	if h.postgres.Answering() {
 		return h.postgres
 	}
@@ -186,7 +201,14 @@ type timelineResponse struct {
 }
 
 func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (timelineResponse, error) {
-	events, err := h.store().UserTimeline(ctx, projectID, q.distinctID, q.after, q.before, q.limit+1)
+	ask := h.store().UserTimeline
+	if q.person {
+		if h.postgres.Answering() {
+			return timelineResponse{}, errUpgrading
+		}
+		ask = h.events.PersonTimeline
+	}
+	events, err := ask(ctx, projectID, q.distinctID, q.after, q.before, q.limit+1)
 	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.limit, Limit: q.limit}
 	for _, e := range events[:min(len(events), q.limit)] {
 		values := map[string]any{
@@ -204,6 +226,67 @@ func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (ti
 	}
 	return response, err
 }
+
+type funnelResponse struct {
+	Results []funnelStep `json:"results"`
+}
+
+// funnelStep says how many people did this step and all steps before it.
+type funnelStep struct {
+	ActionID string `json:"action_id"` // the event, as in PostHog
+	Name     string `json:"name"`
+	Order    int    `json:"order"`
+	Count    int64  `json:"count"`
+	Type     string `json:"type"`
+}
+
+func (h *Handler) funnel(ctx context.Context, projectID int64, q funnel) (funnelResponse, error) {
+	if h.postgres.Answering() {
+		return funnelResponse{}, errUpgrading
+	}
+	reached, err := h.events.Funnel(ctx, projectID, q.steps, q.window, q.from, q.to)
+	response := funnelResponse{}
+	for i, people := range reached {
+		response.Results = append(response.Results,
+			funnelStep{ActionID: q.steps[i], Name: q.steps[i], Order: i, Count: people, Type: "events"})
+	}
+	return response, err
+}
+
+type retentionResponse struct {
+	Results []cohort `json:"results"`
+}
+
+// cohort is the people who did an event for the first time in one week. The first value is
+// their number, and the next ones say how many of them came back one week later, and so on.
+type cohort struct {
+	Label  string        `json:"label"`
+	Date   time.Time     `json:"date"`
+	Values []cohortValue `json:"values"`
+}
+
+type cohortValue struct {
+	Label string `json:"label"`
+	Count int64  `json:"count"`
+}
+
+func (h *Handler) retention(ctx context.Context, projectID int64, q retention) (retentionResponse, error) {
+	if h.postgres.Answering() {
+		return retentionResponse{}, errUpgrading
+	}
+	table, err := h.events.Retention(ctx, projectID, q.event, q.from, q.to)
+	response := retentionResponse{}
+	for i, counts := range table {
+		c := cohort{Label: week(i), Date: q.from.AddDate(0, 0, 7*i)}
+		for k, people := range counts[:min(len(counts), q.weeks)] {
+			c.Values = append(c.Values, cohortValue{Label: week(k), Count: people})
+		}
+		response.Results = append(response.Results, c)
+	}
+	return response, err
+}
+
+func week(i int) string { return "Week " + strconv.Itoa(i) }
 
 func writeError(w http.ResponseWriter, status int, kind, code, detail string) {
 	writeJSON(w, status, map[string]any{"type": kind, "code": code, "detail": detail, "attr": nil})

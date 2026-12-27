@@ -53,3 +53,22 @@ CREATE TABLE IF NOT EXISTS copy_old_weeks (
     next_page bigint NOT NULL DEFAULT 0,
     to_page   bigint -- the end of an unfinished batch
 );
+
+-- Which person an ID belongs to, for every ID that a login named. All other IDs are a
+-- person of their own. These stay when old events are dropped. See links.go.
+CREATE TABLE IF NOT EXISTS person_links (
+    project_id  bigint  NOT NULL,
+    distinct_id text    NOT NULL,
+    person_id   text    NOT NULL, -- the person's first ID
+    known       boolean NOT NULL, -- the person has logged in; set only where both IDs are equal
+    version     bigint  NOT NULL, -- when it last changed, as in links_version
+    PRIMARY KEY (project_id, distinct_id)
+);
+CREATE INDEX IF NOT EXISTS person_links_person ON person_links (project_id, person_id);
+CREATE INDEX IF NOT EXISTS person_links_version ON person_links (version);
+
+ALTER TABLE copy_state
+    -- False until the logins from before links existed are applied.
+    ADD COLUMN IF NOT EXISTS logins_linked boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS links_version bigint  NOT NULL DEFAULT 0, -- of the last change
+    ADD COLUMN IF NOT EXISTS links_sent    bigint  NOT NULL DEFAULT 0; -- ClickHouse has these

@@ -12,6 +12,7 @@ import (
 
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
+	"github.com/aryeko/meltedfunnel/internal/people"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
 
@@ -57,10 +58,13 @@ func (w *Worker) work(ctx context.Context) error {
 		return err
 	}
 	w.Metrics.SetOldestUncopied(oldest)
-	if err := w.To.CreateTable(ctx); err != nil {
-		return fmt.Errorf("create table: %w", err)
+	if err := w.To.CreateTables(ctx); err != nil {
+		return fmt.Errorf("create tables: %w", err)
 	}
 	if err := w.check(ctx, source); err != nil {
+		return err
+	}
+	if err := w.checkLinks(ctx, source); err != nil {
 		return err
 	}
 	b, err := source.Unfinished(ctx)
@@ -108,6 +112,12 @@ func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bo
 	if b != nil {
 		return true, w.copy(ctx, source, b)
 	}
+	if linked, err := source.LoginsLinked(ctx); err != nil || !linked {
+		if err == nil {
+			err = w.linkOldLogins(ctx, source)
+		}
+		return true, err
+	}
 	if source.Upgrading() {
 		return more, w.finishUpgrade(ctx, source)
 	}
@@ -145,11 +155,13 @@ func (w *Worker) copy(ctx context.Context, source *postgres.CopySource, b *postg
 		return fmt.Errorf("ClickHouse has %d events after batch %s, want %d", stored, b.Token, before+n)
 	}
 	visible := time.Now()
-	if err := source.Finish(ctx, b, n); err != nil {
+	links, err := source.Finish(ctx, b, n)
+	if err != nil {
 		return err
 	}
 	w.Metrics.ObserveCopy(start, visible, int(n), received)
-	return nil
+	w.observeLogins(links)
+	return w.sendLinks(ctx, source)
 }
 
 // check stops a worker whose two databases do not belong together, such as after one of
@@ -167,6 +179,67 @@ func (w *Worker) check(ctx context.Context, source *postgres.CopySource) error {
 		return fmt.Errorf("ClickHouse has %d events, but %d were copied to it", stored, want)
 	}
 	return nil
+}
+
+// checkLinks sends the links again if ClickHouse does not have what was sent. It can also have
+// some that were sent just before a crash.
+func (w *Worker) checkLinks(ctx context.Context, source *postgres.CopySource) error {
+	links, err := source.Links(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := w.To.CountLinks(ctx)
+	if err != nil {
+		return err
+	}
+	if n < links.AtSent || n > links.All {
+		slog.Warn("sending all links to ClickHouse again", "clickhouse", n, "postgres", links.All)
+		if err := w.To.DeleteLinks(ctx); err != nil {
+			return err
+		}
+		if err := source.LinksSent(ctx, 0); err != nil {
+			return err
+		}
+	}
+	return w.sendLinks(ctx, source)
+}
+
+// sendLinks sends the links that changed. A crash in between repeats them, which is harmless.
+func (w *Worker) sendLinks(ctx context.Context, source *postgres.CopySource) error {
+	sent, version, err := source.LinkVersions(ctx)
+	if err != nil || sent == version {
+		return err
+	}
+	if err := w.To.InsertLinks(ctx, func(add func(people.Link, int64) error) error {
+		return source.ReadLinks(ctx, sent, add)
+	}); err != nil {
+		return fmt.Errorf("send links: %w", err)
+	}
+	return source.LinksSent(ctx, version)
+}
+
+// linkOldLogins applies the logins from before links existed. It reads them from ClickHouse,
+// because Postgres may have dropped some.
+func (w *Worker) linkOldLogins(ctx context.Context, source *postgres.CopySource) error {
+	logins, err := w.To.Logins(ctx)
+	if err != nil {
+		return fmt.Errorf("read old logins: %w", err)
+	}
+	results, err := source.LinkOldLogins(ctx, logins)
+	if err != nil {
+		return fmt.Errorf("apply old logins: %w", err)
+	}
+	w.observeLogins(results)
+	return w.sendLinks(ctx, source)
+}
+
+func (w *Worker) observeLogins(results postgres.LinkResults) {
+	for result, n := range results {
+		w.Metrics.CountLogins(string(result), n)
+	}
+	if known, id := results[people.RefusedKnown], results[people.RefusedID]; known+id > 0 {
+		slog.Warn("logins did not merge two IDs", "both_known", known, "placeholder_id", id)
+	}
 }
 
 func (w *Worker) finishUpgrade(ctx context.Context, source *postgres.CopySource) error {

@@ -16,6 +16,8 @@ MAX_RATE=${MAX_RATE:-409600}
 CLIENT=${CLIENT:-docker}
 CONNECTIONS=${CONNECTIONS:-256}
 REPEAT_EVERY=${REPEAT_EVERY:-0}
+QUERIES=${QUERIES:-}
+CLIENTS=${CLIENTS:-}
 
 case $run in
   ingest | batch | queries) ;;
@@ -34,8 +36,8 @@ export GIT_COMMIT="$(git describe --always --dirty --abbrev=12)"
 export HOST_INFO="$(sh -c "$describe_machine"); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
 # KEEP_WEEKS=0 keeps the benchmark's events, which are months old, in Postgres too, so that
 # both databases can be compared after a run.
-export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s} MAX_QUERIES=${MAX_QUERIES:-4} KEEP_WEEKS=0
-export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT MAX_QUERIES=$MAX_QUERIES KEEP_WEEKS=$KEEP_WEEKS"
+export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s} MAX_QUERIES=${MAX_QUERIES:-4} QUERY_MEMORY_MB=${QUERY_MEMORY_MB:-1500} KEEP_WEEKS=0
+export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT MAX_QUERIES=$MAX_QUERIES QUERY_MEMORY_MB=$QUERY_MEMORY_MB KEEP_WEEKS=$KEEP_WEEKS"
 mkdir -p bench/out
 
 case $CLIENT in
@@ -139,9 +141,11 @@ esac
 # The first load refuses to delete existing events unless REPLACE=1.
 replace=
 [[ ${REPLACE:-} == 1 ]] && replace=-replace
+logins=
+[[ ${LOGINS:-} == 1 ]] && logins=-logins
 load() {
   docker compose stop server # it would copy events while they are replaced
-  bench load -events "$EVENTS" -seed "$SEED" $replace
+  bench load -events "$EVENTS" -seed "$SEED" $logins $replace
   replace=-replace
   docker compose up -d server
   bench verify
@@ -159,7 +163,7 @@ empty_caches() {
 # Queries change nothing, so one load is enough. KEEP=1 uses the events that are already
 # there, such as after an upgrade. They must be those of EVENTS and SEED.
 if [[ $run == queries && ${KEEP:-} == 1 ]]; then
-  bench load -events "$EVENTS" -seed "$SEED" -keep
+  bench load -events "$EVENTS" -seed "$SEED" $logins -keep
   bench verify
 elif [[ $run == queries ]]; then
   load
@@ -179,15 +183,15 @@ for ((i = 1; i <= REPEATS; i++)); do
       measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     queries)
-      for query in trend unique_users breakdown timeline browsers; do
+      for query in ${COLD-$(tr , " " <<<"${QUERIES:-trend,unique_users,breakdown,timeline,browsers,funnel,retention}")}; do
         empty_caches
         measure cold -query "$query"
       done
-      measure warm
+      measure warm -query "$QUERIES" -clients "$CLIENTS"
       ;;
     mixed)
       load
-      measure mixed -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -rate "$RATE" -stage "$STAGE"
+      measure mixed -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -rate "$RATE" -query "$QUERIES" -clients "$CLIENTS" -stage "$STAGE"
       ;;
     outage)
       load

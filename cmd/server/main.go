@@ -58,6 +58,10 @@ func run() error {
 	if err != nil || keepWeeks < 0 {
 		return errors.New("KEEP_WEEKS must be a whole number, or 0 to keep all events in Postgres")
 	}
+	queryMemory, err := strconv.ParseInt(env("QUERY_MEMORY_MB", "1500"), 10, 32)
+	if err != nil || queryMemory < 0 {
+		return errors.New("QUERY_MEMORY_MB must be a whole number, or 0 for no limit on each query")
+	}
 	m := metrics.New()
 	store, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"), int32(poolSize), m)
 	if err != nil {
@@ -70,6 +74,7 @@ func run() error {
 		return err
 	}
 	defer columns.Close()
+	columns.QueryMemory = queryMemory << 20
 
 	if token := os.Getenv("DEV_PROJECT_TOKEN"); token != "" {
 		if os.Getenv("DEV_PROJECT_READ_KEY") == "" {

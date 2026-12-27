@@ -3,6 +3,7 @@ package bench
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
 
 const (
@@ -24,9 +26,30 @@ const (
 // every step, so that steps can be compared.
 var QueryNames = []string{"trend", "unique_users", "breakdown", "timeline"}
 
-// browserQuery is a breakdown by a property that no step counted in advance. It is timed
-// alone.
+// browserQuery is a breakdown by a property that no step counted in advance.
 const browserQuery = "browsers"
+
+// AloneNames are the queries that a warm run times by default, each alone.
+var AloneNames = slices.Concat(QueryNames, []string{browserQuery, "funnel", "retention"})
+
+// targets holds the check that a run uses for each query.
+var targets = map[string]string{
+	"trend":           "trend/90d/" + eventNames[0],
+	"unique_users":    "unique_users/90d",
+	"breakdown":       "breakdown/90d/" + eventNames[0],
+	browserQuery:      "browsers/90d/" + eventNames[0],
+	"timeline":        "timeline/busy",
+	"person_timeline": "person_timeline/busy",
+	"funnel":          "funnel/90d",
+	"funnel_twice":    "funnel_twice/90d",
+	"funnel_again":    "funnel_again/90d",
+	"funnel_5":        "funnel_5/90d",
+	"funnel_10":       "funnel_10/90d",
+	"retention":       "retention/90d",
+}
+
+// AllNames returns the names of all queries.
+func AllNames() []string { return slices.Sorted(maps.Keys(targets)) }
 
 // QueryResult is one query's latency.
 type QueryResult struct {
@@ -42,8 +65,7 @@ type QueryResult struct {
 // target returns the check a run uses for a query: the busiest project over the
 // whole range, which returns or counts the most rows.
 func (r *Runner) target(name string) (Check, error) {
-	want := map[string]string{"trend": "trend/90d/" + eventNames[0], "unique_users": "unique_users/90d",
-		"breakdown": "breakdown/90d/" + eventNames[0], browserQuery: "browsers/90d/" + eventNames[0], "timeline": "timeline/busy"}[name]
+	want := targets[name]
 	i := slices.IndexFunc(r.Dataset.Checks, func(c Check) bool { return want != "" && c.Name == want })
 	if i < 0 {
 		return Check{}, fmt.Errorf("no query named %q", name)
@@ -100,20 +122,34 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 	return results, ctx.Err()
 }
 
-// savePlans records what ClickHouse reads for each query.
-func (r *Runner) savePlans(ctx context.Context) error {
+// savePlans records what ClickHouse reads and needs for each query.
+func (r *Runner) savePlans(ctx context.Context, names []string) error {
 	project := r.Dataset.Checks[0].Project
 	from, to := firstDay, firstDay.AddDate(0, 0, days)
-	for name, q := range map[string]struct {
+	type plan struct {
 		sql  string
 		args []any
-	}{
-		"trend":        {clickhouse.EventsPerDaySQL, clickhouse.EventsPerDayArgs(project, eventNames[0], from, to)},
-		"unique_users": {clickhouse.UsersPerWeekSQL, clickhouse.UsersPerWeekArgs(project, from, to)},
-		"breakdown":    {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "country", from, to, breakdownLimit+1)},
-		browserQuery:   {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "browser", from, to, breakdownLimit+1)},
-		"timeline":     {clickhouse.UserTimelineSQL, clickhouse.UserTimelineArgs(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1)},
-	} {
+	}
+	plans := map[string]plan{
+		"trend":           {clickhouse.EventsPerDaySQL, clickhouse.EventsPerDayArgs(project, eventNames[0], from, to)},
+		"unique_users":    {clickhouse.UsersPerWeekSQL, clickhouse.UsersPerWeekArgs(project, from, to)},
+		"breakdown":       {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "country", from, to, breakdownLimit+1)},
+		browserQuery:      {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "browser", from, to, breakdownLimit+1)},
+		"timeline":        {clickhouse.UserTimelineSQL, clickhouse.UserTimelineArgs(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1)},
+		"person_timeline": {clickhouse.PersonTimelineSQL, clickhouse.UserTimelineArgs(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1)},
+		"retention":       {clickhouse.RetentionSQL, clickhouse.RetentionArgs(project, "signed_up", postgres.WeekOf(from), to)},
+	}
+	for _, f := range newFunnels([projectCount]int{}) {
+		if name, whole := strings.CutSuffix(f.name, "/90d"); whole {
+			var steps []string
+			for _, step := range f.steps {
+				steps = append(steps, eventNames[step])
+			}
+			plans[name] = plan{clickhouse.FunnelSQL(steps, funnelWindow), clickhouse.FunnelArgs(project, steps, from, to)}
+		}
+	}
+	for _, name := range names {
+		q := plans[name]
 		lines, err := r.columns.Explain(ctx, q.sql, q.args...)
 		if err != nil {
 			return fmt.Errorf("explain %s: %w", name, err)
