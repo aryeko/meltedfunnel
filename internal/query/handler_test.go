@@ -58,6 +58,10 @@ func setup(t *testing.T) (http.Handler, *pgx.Conn) {
 	}
 	t.Cleanup(func() { db.Close(context.Background()) })
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+		if err := postgres.CreateWeeks(ctx, tx, from, from.AddDate(0, 1, 0)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, fixture); err != nil {
 			return err
 		}

@@ -32,7 +32,7 @@ func TestBatchesWithTheSameEventsDoNotDeadlock(t *testing.T) {
 			for round := range rounds {
 				batch := make([]*postgres.Event, size)
 				for i := range batch {
-					e := &postgres.Event{ProjectID: 1, Name: "e", DistinctID: "u", Timestamp: time.Now(),
+					e := &postgres.Event{ProjectID: 1, Name: "e", DistinctID: "u", Timestamp: start,
 						ReceivedAt: time.Now(), Properties: []byte("{}")}
 					n := i
 					if w%2 == 1 {

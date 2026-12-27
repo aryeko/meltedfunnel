@@ -25,7 +25,7 @@ const Path = "/i/v1/analytics/events"
 const maxBodyBytes = 10 << 20
 
 // Results an event can have. "ok" means it is committed, by
-// this request or an earlier one with the same uuid.
+// this request or an earlier one with the same uuid and timestamp.
 const (
 	resultOK    = "ok"
 	resultDrop  = "drop"
@@ -36,6 +36,15 @@ type result struct {
 	Result            string `json:"result"`
 	Details           string `json:"details,omitempty"`
 	DuplicatesDropped int    `json:"duplicates_dropped,omitzero"`
+}
+
+// add records what happened to one event. The answer has one result per uuid, so events
+// that share a uuid but not a timestamp show the worst of theirs.
+func (r *result) add(outcome, details string) {
+	severity := map[string]int{resultOK: 1, resultDrop: 2, resultRetry: 3}
+	if severity[outcome] > severity[r.Result] {
+		r.Result, r.Details = outcome, details
+	}
 }
 
 // Handler answers capture requests.
@@ -87,11 +96,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		res := b.results[b.events[i].UUID]
 		switch {
 		case err == nil:
-			res.Result = resultOK
+			res.add(resultOK, "")
 		case errors.Is(err, postgres.ErrUnstorable):
-			res.Result, res.Details = resultDrop, "malformed_event_properties"
+			res.add(resultDrop, "malformed_event_properties")
 		default:
-			res.Result, res.Details = resultRetry, "not_persisted"
+			res.add(resultRetry, "not_persisted")
 			lastErr = err
 			failed++
 		}
