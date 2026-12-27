@@ -61,6 +61,9 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 		if exists && !replace {
 			return ErrNotEmpty
 		}
+		if err := postgres.CreateWeeks(ctx, tx, firstDay, firstDay.AddDate(0, 0, days)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "TRUNCATE events"); err != nil {
 			return err
 		}
@@ -98,7 +101,7 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 	}
 
 	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
-	if err := conn.QueryRow(ctx, `SELECT pg_table_size('events'),
+	if err := conn.QueryRow(ctx, `SELECT (SELECT sum(pg_table_size(relid))::bigint FROM pg_partition_tree('events')),
 		pg_total_relation_size('daily_counts') + pg_total_relation_size('weekly_users')`).Scan(&d.TableBytes, &d.RollupBytes); err != nil {
 		return nil, err
 	}

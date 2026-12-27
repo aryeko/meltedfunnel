@@ -13,7 +13,11 @@ CREATE TABLE IF NOT EXISTS events (
     event       text        NOT NULL,
     distinct_id text        NOT NULL,
     properties  jsonb       NOT NULL
-);
+) PARTITION BY RANGE (timestamp);
+
+-- Each week has a partition, created when its first event arrives. See partitions.go.
+-- This one holds events whose time is far off, mostly because a client's clock is wrong.
+CREATE TABLE IF NOT EXISTS events_default PARTITION OF events DEFAULT;
 
 -- docs/step-1 measures what each index gains and costs.
 
@@ -25,8 +29,10 @@ CREATE INDEX IF NOT EXISTS events_trend ON events (project_id, event, timestamp)
 CREATE INDEX IF NOT EXISTS events_unique_users
     ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);
 
--- Makes a retry safe: an event whose uuid the project already has is skipped.
-CREATE UNIQUE INDEX IF NOT EXISTS events_project_uuid ON events (project_id, uuid);
+-- Makes a retry safe: an event that the project already has is skipped. Postgres checks
+-- uniqueness inside one partition only, so the timestamp must be part of it. A retry
+-- has to send the same timestamp again, or the event is stored twice.
+CREATE UNIQUE INDEX IF NOT EXISTS events_project_uuid ON events (project_id, uuid, timestamp);
 
 -- Totals kept next to the events, so queries do not count the same events again. Each
 -- event is added in the transaction that stores it. See rollups.go.

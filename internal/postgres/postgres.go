@@ -41,8 +41,9 @@ type Event struct {
 
 // Store is a pool of connections to one database.
 type Store struct {
-	pool    *pgxpool.Pool
-	metrics *metrics.Metrics
+	pool       *pgxpool.Pool
+	metrics    *metrics.Metrics
+	partitions partitions
 }
 
 // Open connects and creates any missing tables.
@@ -66,28 +67,39 @@ func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (
 		s := pool.Stat()
 		return s.AcquiredConns(), s.MaxConns()
 	})
-	return &Store{pool: pool, metrics: m}, nil
+	return &Store{pool: pool, metrics: m, partitions: partitions{known: map[time.Time]bool{}}}, nil
 }
 
-// createTables adds what is missing. A database that already has events but no rollups
-// gets them filled, which can take a while.
+// createTables adds what is missing. A database that already has events but no partitions
+// or rollups gets both, which can take a while.
 func createTables(ctx context.Context, tx pgx.Tx) error {
-	// The server and the benchmark can start together, and IF NOT EXISTS alone does not
-	// keep them from creating the same thing twice. Held until the commit.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('meltedfunnel schema'))`); err != nil {
+	if err := lockSchema(ctx, tx); err != nil {
 		return err
 	}
-	var hasRollups bool
-	if err := tx.QueryRow(ctx, `SELECT to_regclass('daily_counts') IS NOT NULL`).Scan(&hasRollups); err != nil {
+	var hasRollups, unpartitioned bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('daily_counts') IS NOT NULL,
+		EXISTS (SELECT FROM pg_class WHERE oid = to_regclass('events') AND relkind = 'r')`).Scan(&hasRollups, &unpartitioned); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, schema); err != nil {
+	if unpartitioned {
+		if err := partitionEvents(ctx, tx); err != nil {
+			return fmt.Errorf("partition events: %w", err)
+		}
+	} else if _, err := tx.Exec(ctx, schema); err != nil {
 		return err
 	}
 	if hasRollups {
 		return nil
 	}
 	return RebuildRollups(ctx, tx)
+}
+
+// lockSchema keeps others from changing tables until the transaction ends. The server and
+// the benchmark can start together, and two writers can need the same new partition. IF
+// NOT EXISTS alone does not keep them from creating the same thing twice.
+func lockSchema(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('meltedfunnel schema'))`)
+	return err
 }
 
 // Close waits for borrowed connections and closes the pool.
@@ -135,7 +147,7 @@ func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte
 const insertEvents = `
 INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
 SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::uuid[], $5::text[], $6::text[], $7::jsonb[])
-ON CONFLICT (project_id, uuid) DO NOTHING
+ON CONFLICT (project_id, uuid, timestamp) DO NOTHING
 RETURNING project_id, event, distinct_id, ` + daySQL + `, ` + countrySQL
 
 // InsertBatch stores all of the events and adds them to the rollups in one transaction,
@@ -145,7 +157,8 @@ func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 	// Two batches can hold the same events. Inserting in one fixed order keeps them
 	// from each waiting for an event that the other has inserted.
 	slices.SortFunc(events, func(a, b *Event) int {
-		return cmp.Or(cmp.Compare(a.ProjectID, b.ProjectID), bytes.Compare(a.UUID[:], b.UUID[:]))
+		return cmp.Or(cmp.Compare(a.ProjectID, b.ProjectID), bytes.Compare(a.UUID[:], b.UUID[:]),
+			a.Timestamp.Compare(b.Timestamp))
 	})
 	n := len(events)
 	projects, uuids := make([]int64, n), make([]pgtype.UUID, n)
@@ -164,6 +177,9 @@ func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 		return err
 	}
 	defer conn.Release()
+	if err := s.partitions.ensure(ctx, conn.Conn(), events); err != nil {
+		return err
+	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err

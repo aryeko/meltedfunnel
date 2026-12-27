@@ -22,7 +22,8 @@ receivers:
       - sql: |
           SELECT xact_commit AS commits,
                  (SELECT wal_bytes::bigint FROM pg_stat_wal) AS wal,
-                 pg_total_relation_size('events') + pg_total_relation_size('daily_counts')
+                 (SELECT sum(pg_total_relation_size(relid)) FROM pg_partition_tree('events'))::bigint
+                     + pg_total_relation_size('daily_counts')
                      + pg_total_relation_size('weekly_users') AS size
           FROM pg_stat_database WHERE datname = current_database()
         metrics:

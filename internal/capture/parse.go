@@ -79,22 +79,32 @@ func parse(body []byte) (*batch, *requestError) {
 		return nil, badRequest("empty_batch", "request batch is empty")
 	}
 
+	// Two events are the same if both match, as in the unique index on events.
+	type identity struct {
+		uuid      uuid.UUID
+		timestamp string
+	}
+	seen := make(map[identity]bool, len(*req.Batch))
 	b := &batch{results: make(map[uuid.UUID]*result, len(*req.Batch))}
 	for i, e := range *req.Batch {
 		id, reqErr := e.identify(i)
 		if reqErr != nil {
 			return nil, reqErr
 		}
-		if first, seen := b.results[id]; seen {
-			first.DuplicatesDropped++
+		if b.results[id] == nil {
+			b.results[id] = &result{}
+		}
+		same := identity{id, *e.Timestamp}
+		if seen[same] {
+			b.results[id].DuplicatesDropped++
 			continue
 		}
+		seen[same] = true
 		event, problem := e.validate(id)
 		if problem != "" {
-			b.results[id] = &result{Result: resultDrop, Details: problem}
+			b.results[id].add(resultDrop, problem)
 			continue
 		}
-		b.results[id] = &result{}
 		b.events = append(b.events, event)
 	}
 	return b, nil
