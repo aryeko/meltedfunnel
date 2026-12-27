@@ -67,7 +67,8 @@ type sample struct {
 }
 
 // source makes capture requests out of generated events. Their timestamps are the
-// current time, after the dataset's range, so the expected answers stay correct.
+// current time, after the dataset's range, so the expected answers stay correct. Their
+// uuids carry that time too, as from a real client, so they go at the end of an index.
 type source struct {
 	seed   uint64
 	events int
@@ -75,7 +76,8 @@ type source struct {
 }
 
 func (s *source) next(batch int) request {
-	now := time.Now().UTC().Format(`"2006-01-02T15:04:05.000Z"`)
+	at := time.Now().UTC()
+	now := at.Format(`"2006-01-02T15:04:05.000Z"`)
 	b := append(make([]byte, 0, 64+batch*400), `{"created_at":`+now+`,"batch":[`...)
 	project := 0
 	for i := range batch {
@@ -94,7 +96,7 @@ func (s *source) next(batch int) request {
 		} else {
 			b = append(b, ',')
 		}
-		b = append(b, `{"event":"`+eventNames[e.Name]+`","uuid":"`+e.UUID.String()+`","distinct_id":"`+
+		b = append(b, `{"event":"`+eventNames[e.Name]+`","uuid":"`+s.g.uuid(at).String()+`","distinct_id":"`+
 			e.DistinctID()+`","timestamp":`+now+`,"properties":`...)
 		b = append(append(b, e.Properties...), '}')
 	}
