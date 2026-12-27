@@ -64,6 +64,7 @@ type sample struct {
 	ok               int
 	unsent           bool
 	status           int
+	partial          []string // the uuids that were ok, unless all or none were
 }
 
 // source makes capture requests out of generated events. Their timestamps are the
@@ -164,8 +165,12 @@ func (r *Runner) ingest(ctx context.Context, name string, rate, batch int, lengt
 					s.unsent, s.latency = true, length-s.at
 					continue
 				}
-				s.ok, s.status = r.send(ctx, j.request)
+				uuids, status := r.send(ctx, j.request)
 				s.latency = time.Since(start) - s.at
+				s.ok, s.status = len(uuids), status
+				if s.ok < batch {
+					s.partial = uuids
+				}
 				r.telemetry.latency.WithLabelValues("capture").Observe(s.latency.Seconds())
 				r.telemetry.events.WithLabelValues("ok").Add(float64(s.ok))
 				r.telemetry.events.WithLabelValues("not_ok").Add(float64(batch - s.ok))
@@ -211,9 +216,14 @@ func judge(samples []sample, batch, repeatEvery int, length time.Duration) Inges
 	latencies := make([]time.Duration, len(samples))
 	lags := make([]time.Duration, len(samples))
 	inTime := 0
-	// For each new request, the most events that were ok. This can be too low when a
-	// request and its copy each succeed only partly, never too high.
-	acknowledged := make([]int, len(samples))
+	// A request and its copy can each succeed partly, with different events, so partial
+	// answers are counted by uuid.
+	type event struct {
+		request int
+		uuid    string
+	}
+	counted := map[event]bool{}
+	acknowledged := make([]int, len(samples)) // events of each new request
 	sent := make([]bool, len(samples))
 	for i, x := range samples {
 		first := original(i, repeatEvery)
@@ -224,8 +234,15 @@ func judge(samples []sample, batch, repeatEvery int, length time.Duration) Inges
 			sent[first] = true
 			s.Sent += batch
 		}
-		s.Acknowledged += max(0, x.ok-acknowledged[first])
-		acknowledged[first] = max(x.ok, acknowledged[first])
+		if x.ok == batch {
+			acknowledged[first] = batch
+		}
+		for _, uuid := range x.partial {
+			if e := (event{first, uuid}); !counted[e] && acknowledged[first] < batch {
+				counted[e] = true
+				acknowledged[first]++
+			}
+		}
 		latencies[i], lags[i] = x.latency, x.lag
 		s.OK += x.ok
 		if x.unsent {
@@ -234,6 +251,9 @@ func judge(samples []sample, batch, repeatEvery int, length time.Duration) Inges
 		if x.at+x.latency <= length {
 			inTime += x.ok
 		}
+	}
+	for _, n := range acknowledged {
+		s.Acknowledged += n
 	}
 	s.Latency, s.GeneratorLag = summarize(latencies), summarize(lags)
 	s.EventsPerSecond = float64(inTime) / length.Seconds()
@@ -251,22 +271,22 @@ func judge(samples []sample, batch, repeatEvery int, length time.Duration) Inges
 	return s
 }
 
-// send returns how many events the server committed, and the HTTP status or 0.
-func (r *Runner) send(ctx context.Context, q request) (ok, status int) {
+// send returns the uuids of the events that the server committed, and the HTTP status or 0.
+func (r *Runner) send(ctx context.Context, q request) (ok []string, status int) {
 	post, err := http.NewRequestWithContext(ctx, "POST", r.ServerURL+"/i/v1/analytics/events", bytes.NewReader(q.body))
 	if err != nil {
-		return 0, 0
+		return nil, 0
 	}
 	post.Header.Set("Authorization", "Bearer "+q.token)
 	post.Header.Set("Content-Type", "application/json")
 	response, err := r.client.Do(post)
 	if err != nil {
-		return 0, 0
+		return nil, 0
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
 	if err != nil || response.StatusCode != http.StatusOK {
-		return 0, response.StatusCode
+		return nil, response.StatusCode
 	}
 	var answer struct {
 		Results map[string]struct {
@@ -274,11 +294,11 @@ func (r *Runner) send(ctx context.Context, q request) (ok, status int) {
 		} `json:"results"`
 	}
 	if json.Unmarshal(body, &answer) != nil {
-		return 0, response.StatusCode
+		return nil, response.StatusCode
 	}
-	for _, e := range answer.Results {
+	for uuid, e := range answer.Results {
 		if e.Result == "ok" {
-			ok++
+			ok = append(ok, uuid)
 		}
 	}
 	return ok, response.StatusCode

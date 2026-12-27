@@ -70,7 +70,8 @@ docker compose build bench
 bench() { docker compose run --rm -T --use-aliases bench "$@"; }
 
 # client_env sets client_vars for a load client outside Docker, which reaches
-# everything through published ports. Arguments: data directory, server, client.
+# everything through published ports. Arguments: data directory, server, client, and
+# the address that the client serves its metrics on.
 client_env() {
   local prometheus=http://127.0.0.1:9090
   [[ $MONITORING == 1 ]] || prometheus=
@@ -80,12 +81,20 @@ client_env() {
     SERVER_URL="http://$2:8000"
     CLIENT_INFO="$3"
     PROMETHEUS_URL="$prometheus"
-    METRICS_ADDR=127.0.0.1:9467
+    METRICS_ADDR="$4:9467"
     GIT_COMMIT="$GIT_COMMIT"
     HOST_INFO="$HOST_INFO"
     SERVER_SETTINGS="$SERVER_SETTINGS"
   )
 }
+
+# Prometheus reads the metrics of a client outside Docker at host.docker.internal.
+# Docker Desktop connects that to this machine's loopback address. On Linux it is the
+# address of Docker's bridge, which other machines are not given a route to.
+metrics_host=127.0.0.1
+if [[ $CLIENT != docker && $(uname) == Linux && $(docker info --format '{{.OperatingSystem}}') != "Docker Desktop" ]]; then
+  metrics_host="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+fi
 
 # measure runs the load client: in Docker, on this machine outside Docker, or on
 # another machine over SSH.
@@ -93,7 +102,7 @@ case $CLIENT in
   docker) measure() { bench "$@"; } ;;
   local)
     CGO_ENABLED=0 go build -o bench/out/bench ./cmd/bench
-    client_env "$PWD/bench/out" 127.0.0.1 "outside Docker, on the same machine"
+    client_env "$PWD/bench/out" 127.0.0.1 "outside Docker, on the same machine" "$metrics_host"
     measure() { env "${client_vars[@]}" bench/out/bench "$@"; }
     ;;
   ssh)
@@ -101,7 +110,7 @@ case $CLIENT in
     # run: Postgres and Prometheus for the client, and its metrics for Prometheus.
     ssh -f -N -M -S "$tunnel" -o BatchMode=yes -o ExitOnForwardFailure=yes ${SSH_OPTS:-} \
       -R 127.0.0.1:5433:127.0.0.1:5433 -R 127.0.0.1:9090:127.0.0.1:9090 \
-      -L 127.0.0.1:9467:127.0.0.1:9467 "$SSH_HOST"
+      -L "$metrics_host:9467:127.0.0.1:9467" "$SSH_HOST"
     remote() { ssh -S "$tunnel" -o BatchMode=yes "$SSH_HOST" "$@"; }
 
     read -r os arch <<<"$(remote uname -sm </dev/null)"
@@ -110,7 +119,7 @@ case $CLIENT in
       go build -o bench/out/bench-remote ./cmd/bench
     dir="$(remote 'mkdir -p ~/.cache/meltedfunnel-bench && cd ~/.cache/meltedfunnel-bench && pwd' </dev/null)"
     remote "rm -f '$dir/bench' && cat > '$dir/bench' && chmod +x '$dir/bench'" <bench/out/bench-remote
-    client_env "$dir" "$SERVER_BIND" "$(remote "$describe_machine" </dev/null), over the network"
+    client_env "$dir" "$SERVER_BIND" "$(remote "$describe_machine" </dev/null), over the network" 127.0.0.1
 
     awake=
     [[ $os == Darwin ]] && awake="caffeinate -i"
