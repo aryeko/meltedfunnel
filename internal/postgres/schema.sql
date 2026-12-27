@@ -1,7 +1,3 @@
--- The server and the benchmark can start together, and IF NOT EXISTS alone does not
--- keep them from creating the same thing twice. Held until this script commits.
-SELECT pg_advisory_xact_lock(hashtext('meltedfunnel schema'));
-
 CREATE TABLE IF NOT EXISTS projects (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name          text   NOT NULL,
@@ -31,3 +27,26 @@ CREATE INDEX IF NOT EXISTS events_unique_users
 
 -- Makes a retry safe: an event whose uuid the project already has is skipped.
 CREATE UNIQUE INDEX IF NOT EXISTS events_project_uuid ON events (project_id, uuid);
+
+-- Totals kept next to the events, so queries do not count the same events again. Each
+-- event is added in the transaction that stores it. See rollups.go.
+
+-- Events per day and top countries. country is '$$_posthog_breakdown_null_$$' for events
+-- without one, so every event is in exactly one row.
+CREATE TABLE IF NOT EXISTS daily_counts (
+    project_id bigint NOT NULL,
+    event      text   NOT NULL,
+    day        date   NOT NULL, -- in UTC
+    country    text   NOT NULL,
+    events     bigint NOT NULL,
+    PRIMARY KEY (project_id, event, day, country)
+);
+
+-- Active users per week. Users are listed, not counted, because counts of different
+-- users cannot be added up: the same user can be in both.
+CREATE TABLE IF NOT EXISTS weekly_users (
+    project_id  bigint NOT NULL,
+    week        date   NOT NULL, -- its Monday, in UTC
+    distinct_id text   NOT NULL,
+    PRIMARY KEY (project_id, week, distinct_id)
+);

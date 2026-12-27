@@ -58,7 +58,7 @@ func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
-	if _, err := pool.Exec(ctx, schema); err != nil {
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return createTables(ctx, tx) }); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("create tables: %w", err)
 	}
@@ -67,6 +67,27 @@ func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (
 		return s.AcquiredConns(), s.MaxConns()
 	})
 	return &Store{pool: pool, metrics: m}, nil
+}
+
+// createTables adds what is missing. A database that already has events but no rollups
+// gets them filled, which can take a while.
+func createTables(ctx context.Context, tx pgx.Tx) error {
+	// The server and the benchmark can start together, and IF NOT EXISTS alone does not
+	// keep them from creating the same thing twice. Held until the commit.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('meltedfunnel schema'))`); err != nil {
+		return err
+	}
+	var hasRollups bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('daily_counts') IS NOT NULL`).Scan(&hasRollups); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, schema); err != nil {
+		return err
+	}
+	if hasRollups {
+		return nil
+	}
+	return RebuildRollups(ctx, tx)
 }
 
 // Close waits for borrowed connections and closes the pool.
@@ -114,10 +135,12 @@ func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte
 const insertEvents = `
 INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
 SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::uuid[], $5::text[], $6::text[], $7::jsonb[])
-ON CONFLICT (project_id, uuid) DO NOTHING`
+ON CONFLICT (project_id, uuid) DO NOTHING
+RETURNING project_id, event, distinct_id, ` + daySQL + `, ` + countrySQL
 
-// InsertBatch stores all of the events in one transaction, or none of them. An event
-// that is already stored is skipped, which is not an error. It reorders the slice.
+// InsertBatch stores all of the events and adds them to the rollups in one transaction,
+// or does neither. An event that is already stored is skipped, which is not an error. It
+// reorders the slice.
 func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 	// Two batches can hold the same events. Inserting in one fixed order keeps them
 	// from each waiting for an event that the other has inserted.
@@ -141,13 +164,36 @@ func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 		return err
 	}
 	defer conn.Release()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx)) // does nothing after the commit
+
 	start = time.Now()
-	tag, err := conn.Exec(ctx, insertEvents, projects, timestamps, received, uuids, names, distinctIDs, properties)
+	rows, err := tx.Query(ctx, insertEvents, projects, timestamps, received, uuids, names, distinctIDs, properties)
+	if err != nil {
+		return classify(err)
+	}
+	stored, err := pgx.CollectRows(rows, pgx.RowToStructByPos[storedEvent])
 	s.metrics.ObserveStage(metrics.StageInsert, start)
 	if err != nil {
 		return classify(err)
 	}
-	s.metrics.CountDuplicates(n - int(tag.RowsAffected()))
+
+	if len(stored) > 0 {
+		if err := addToRollups(ctx, tx, stored, s.metrics); err != nil {
+			return err
+		}
+	}
+
+	start = time.Now()
+	err = tx.Commit(ctx)
+	s.metrics.ObserveStage(metrics.StageCommit, start)
+	if err != nil {
+		return err
+	}
+	s.metrics.CountDuplicates(n - len(stored))
 	return nil
 }
 

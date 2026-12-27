@@ -99,6 +99,7 @@ var savedSeries = []struct{ name, query string }{
 	{"target_events_per_second", `mf_bench_target_events_per_second`},
 	{"events_per_second", `sum by (result) (rate(mf_capture_events_total[5s]))`},
 	{"server_stage_p99_seconds", `histogram_quantile(0.99, sum by (stage) (rate(mf_capture_stage_duration_seconds[5s])))`},
+	{"server_stage_mean_seconds", `histogram_avg(sum by (stage) (rate(mf_capture_stage_duration_seconds[5s])))`},
 	{"query_p99_seconds", `histogram_quantile(0.99, sum by (query, stage) (rate(mf_query_stage_duration_seconds[5s])))`},
 	{"events_per_batch", `histogram_sum(rate(mf_ingest_batch_events[5s])) / histogram_count(rate(mf_ingest_batch_events[5s]))`},
 	{"queued_events", `mf_ingest_queue_events`},
