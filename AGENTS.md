@@ -57,5 +57,5 @@ A rough path, not a commitment. Benchmarks decide what comes next.
 
 ## Status
 
-Steps 0 and 1 are done; see [docs/step-0](docs/step-0/README.md) and
-[docs/step-1](docs/step-1/README.md). Language: Go, for both the ingest API and the load generator.
+Steps 0 to 2 are done; see [docs/step-0](docs/step-0/README.md),
+[docs/step-1](docs/step-1/README.md) and [docs/step-2](docs/step-2/README.md). Language: Go, for both the ingest API and the load generator.

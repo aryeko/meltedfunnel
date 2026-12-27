@@ -3,12 +3,16 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 and 1 are done. The dashboard for end users comes later.
+**Status:** steps 0 to 2 are done. The dashboard for end users comes later.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
 | [0](docs/step-0/README.md) | One Postgres table, one insert per event | 25,600 events/s | 1.3 s |
 | [1](docs/step-1/README.md) | Two indexes | 12,800 events/s | 0.3 s |
+| [2](docs/step-2/README.md) | Many events per commit; a retry is stored once | 51,200 events/s | Not measured again |
+
+Step 2 gave the load client 8 CPUs instead of 4. Measured the same way, step 1 held
+25,600 events/s.
 
 Each step has a git tag, such as `step-0`, and a write-up with its results.
 
