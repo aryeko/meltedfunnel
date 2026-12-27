@@ -147,3 +147,15 @@ The largest project has about 27.8M of the 100M events and 278,000 IDs. The funn
 If a query passes in run 2 and fails in run 3, the links are the cause, and run 6 tries the other way. If it already fails in run 2, the query or the sort key is the cause, and that gets fixed first.
 
 Hardware stays as in step 4: 4 CPUs and 8 GB each for Postgres and ClickHouse, and 26 GB for Docker.
+
+## Predictions
+
+Arye’s were given while the runs were going, without having seen a result for the question. Claude’s came after the 10M results and before any at 100M, so it has none for P5.
+
+| # | Question | Arye | Claude |
+| --- | --- | --- | --- |
+| P1 | At 100M events without links, how long do the funnel and retention take, and which is slower? | Up to 50 ms | Funnel 250 ms, retention 500 ms |
+| P2 | How much slower do links make weekly users? | Hardly | Hardly, up to 20% |
+| P3 | How much memory does the three-step funnel need at 100M? | A few hundred MB. First about 25 MB, after wrong directions from Claude | About 400 MB |
+| P4 | As funnels grow and run four at once, what gives out first: the 1 s limit or memory? | Latency | Latency |
+| P5 | With 16 query clients at 12,800 events per second, does ingest hold, and what happens to the quick queries? | It holds. A quick query takes up to 60 s | |
