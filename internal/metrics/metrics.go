@@ -17,7 +17,12 @@ const (
 	StageValidate = "validate" // parsing and checking the events
 	StageQueue    = "queue"    // the first event of a batch waiting for a writer, once per batch
 	StageAcquire  = "acquire"  // waiting for a database connection, once per batch
-	StageInsert   = "insert"   // one insert and its commit, once per batch
+	StageInsert   = "insert"   // inserting the events, once per batch
+	// Adding the events to weekly_users and to daily_counts, once per batch each. Both
+	// include waiting for rows that another writer has locked.
+	StageRollupUsers  = "rollup_users"
+	StageRollupCounts = "rollup_counts"
+	StageCommit       = "commit" // the commit of all of it, once per batch
 )
 
 // StageExecute is running a query and reading its rows. It follows StageAcquire.

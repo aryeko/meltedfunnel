@@ -11,19 +11,17 @@ import (
 )
 
 // candidates are indexes to compare with those the server creates. An index that earns
-// its place moves to internal/postgres/schema.sql, as two did in step 1.
+// its place moves to internal/postgres/schema.sql, as two did in step 1
+// and timeline in step 3.
 var candidates = map[string]string{
 	// Rejected in step 1: weekly users got slower than without any index.
 	"unique_users": "(project_id, timestamp) INCLUDE (distinct_id)",
-	// Rejected in step 1: one user's events in under a millisecond, but at 10M events
-	// ingest no longer holds 12,800 events per second.
-	"timeline": "(project_id, distinct_id, timestamp, uuid)",
 }
 
 // IndexNames are the candidate indexes that Load accepts.
 func IndexNames() []string { return slices.Sorted(maps.Keys(candidates)) }
 
-// Index is one index on the events table.
+// Index is one index on the events table, with its size in all partitions.
 type Index struct {
 	Name       string `json:"name"`
 	Definition string `json:"definition"`
@@ -68,7 +66,8 @@ func setIndexes(ctx context.Context, tx pgx.Tx, names []string) error {
 
 func readIndexes(ctx context.Context, conn *pgx.Conn) ([]Index, error) {
 	rows, err := conn.Query(ctx, `
-		SELECT indexrelid::regclass::text, pg_get_indexdef(indexrelid), pg_relation_size(indexrelid)
+		SELECT indexrelid::regclass::text, pg_get_indexdef(indexrelid),
+			(SELECT sum(pg_relation_size(relid))::bigint FROM pg_partition_tree(indexrelid))
 		FROM pg_index WHERE indrelid = 'events'::regclass ORDER BY 1`)
 	if err != nil {
 		return nil, err

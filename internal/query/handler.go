@@ -30,15 +30,17 @@ const (
 type Handler struct {
 	store    *postgres.Store
 	projects map[[sha256.Size]byte]int64
+	running  chan struct{} // holds one value for each query that runs now
 }
 
-// NewHandler loads the projects once, so checking a key costs no query.
-func NewHandler(ctx context.Context, store *postgres.Store) (*Handler, error) {
+// NewHandler loads the projects once, so checking a key costs no query. At most maxQueries
+// queries run at once, which leaves connections and CPU for storing events. Others wait.
+func NewHandler(ctx context.Context, store *postgres.Store, maxQueries int) (*Handler, error) {
 	projects, err := store.ProjectsByReadKey(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{store: store, projects: projects}, nil
+	return &Handler{store: store, projects: projects, running: make(chan struct{}, maxQueries)}, nil
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -69,11 +71,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	var response any
-	switch q := parsed.(type) {
-	case trend:
-		response, err = h.trend(ctx, projectID, q)
-	case timeline:
-		response, err = h.timeline(ctx, projectID, q)
+	select {
+	case h.running <- struct{}{}:
+		switch q := parsed.(type) {
+		case trend:
+			response, err = h.trend(ctx, projectID, q)
+		case timeline:
+			response, err = h.timeline(ctx, projectID, q)
+		}
+		<-h.running
+	case <-ctx.Done():
+		err = ctx.Err()
 	}
 	switch {
 	case err == nil:

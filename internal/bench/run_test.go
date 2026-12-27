@@ -228,7 +228,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queries, err := query.NewHandler(ctx, store)
+	queries, err := query.NewHandler(ctx, store, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,8 +265,8 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(warm.Indexes) != 4 || warm.Indexes[0].Name != "candidate_unique_users" || warm.Indexes[0].Bytes == 0 {
-		t.Errorf("report has indexes %+v, want candidate_unique_users and the server's 3", warm.Indexes)
+	if len(warm.Indexes) != 5 || warm.Indexes[0].Name != "candidate_unique_users" || warm.Indexes[0].Bytes == 0 {
+		t.Errorf("report has indexes %+v, want candidate_unique_users and the server's 4", warm.Indexes)
 	}
 	if ramp.Network.Samples != networkSamples {
 		t.Errorf("network check has %d samples", ramp.Network.Samples)

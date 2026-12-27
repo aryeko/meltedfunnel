@@ -18,12 +18,14 @@ const maxEvents = days * 24 * 60 * 60 * 1000
 
 // Dataset describes what was loaded and holds the queries that check it.
 type Dataset struct {
-	Seed       uint64  `json:"seed"`
-	Events     int     `json:"events"`
-	Digest     string  `json:"digest"`
-	TableBytes int64   `json:"table_bytes"` // without indexes
-	Indexes    []Index `json:"indexes"`
-	Checks     []Check `json:"checks"`
+	Seed       uint64 `json:"seed"`
+	Events     int    `json:"events"`
+	Digest     string `json:"digest"`
+	TableBytes int64  `json:"table_bytes"` // without indexes
+	// RollupBytes is the size of both rollup tables with their indexes.
+	RollupBytes int64   `json:"rollup_bytes"`
+	Indexes     []Index `json:"indexes"`
+	Checks      []Check `json:"checks"`
 }
 
 // ErrNotEmpty is returned when loading would delete events.
@@ -59,6 +61,9 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 		if exists && !replace {
 			return ErrNotEmpty
 		}
+		if err := postgres.CreateWeeks(ctx, tx, firstDay, firstDay.AddDate(0, 0, days)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "TRUNCATE events"); err != nil {
 			return err
 		}
@@ -82,18 +87,22 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 				return []any{ids[e.Project], e.Timestamp, e.ReceivedAt, pgtype.UUID{Bytes: e.UUID, Valid: true},
 					eventNames[e.Name], e.DistinctID(), e.Properties}, nil
 			}))
-		return err
+		if err != nil {
+			return err
+		}
+		return postgres.RebuildRollups(ctx, tx)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("load events: %w", err)
 	}
 	// Every run then starts from the same state: visibility and statistics are set.
-	if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events"); err != nil {
+	if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events, daily_counts, weekly_users"); err != nil {
 		return nil, fmt.Errorf("vacuum: %w", err)
 	}
 
 	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
-	if err := conn.QueryRow(ctx, "SELECT pg_table_size('events')").Scan(&d.TableBytes); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT (SELECT sum(pg_table_size(relid))::bigint FROM pg_partition_tree('events')),
+		pg_total_relation_size('daily_counts') + pg_total_relation_size('weekly_users')`).Scan(&d.TableBytes, &d.RollupBytes); err != nil {
 		return nil, err
 	}
 	if d.Indexes, err = readIndexes(ctx, conn); err != nil {

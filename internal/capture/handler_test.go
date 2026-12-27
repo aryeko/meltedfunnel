@@ -277,6 +277,22 @@ func TestDuplicates(t *testing.T) {
 		t.Errorf("%d events stored and %d changed after a retry, want 2 and 0", n, changed)
 	}
 
+	// With another timestamp it is another event, in one request as in two. They share a
+	// result, which shows the worst.
+	const id3 = "019a0000-0000-7000-8000-000000000003"
+	later, invalid := `"2026-10-19T15:00:00Z"`, `"soon"`
+	got = results(t, post(e.handler, batch(event(id3), event(id3, "timestamp", later), event(id3))))
+	if len(got) != 1 || got[id3] != (eventResult{Result: "ok", DuplicatesDropped: 1}) {
+		t.Errorf("results of two timestamps = %+v", got)
+	}
+	got = results(t, post(e.handler, batch(event(id3, "timestamp", invalid), event(id3, "timestamp", later))))
+	if got[id3] != (eventResult{Result: "drop", Details: "invalid_event_timestamp"}) {
+		t.Errorf("results of a valid and an invalid timestamp = %+v", got)
+	}
+	if n := e.stored(t); n != 4 {
+		t.Errorf("%d events stored after two timestamps, want 4", n)
+	}
+
 	// Another project may use the same uuid.
 	if err := e.store.EnsureProject(t.Context(), "Other", "other_token", "other_read_key"); err != nil {
 		t.Fatal(err)
@@ -287,8 +303,8 @@ func TestDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	results(t, post(other, batch(event(id1)), "Authorization", "Bearer other_token"))
-	if n := e.stored(t); n != 3 {
-		t.Errorf("%d events stored after another project used the uuid, want 3", n)
+	if n := e.stored(t); n != 5 {
+		t.Errorf("%d events stored after another project used the uuid, want 5", n)
 	}
 }
 

@@ -274,13 +274,19 @@ func (r *Runner) checkNetwork(ctx context.Context) (Latency, error) {
 	return summarize(samples), nil
 }
 
+// countEvents also checks that the daily counts add up to the number of events.
 func (r *Runner) countEvents(ctx context.Context) (n int, err error) {
 	conn, err := pgx.Connect(ctx, r.DatabaseURL)
 	if err != nil {
 		return 0, err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	err = conn.QueryRow(ctx, "SELECT count(*) FROM events").Scan(&n)
+	var counted int
+	err = conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM events),
+		(SELECT coalesce(sum(events), 0)::bigint FROM daily_counts)`).Scan(&n, &counted)
+	if err == nil && counted != n {
+		err = fmt.Errorf("%d events are stored, but the daily counts add up to %d", n, counted)
+	}
 	return n, err
 }
 
