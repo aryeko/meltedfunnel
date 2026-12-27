@@ -211,7 +211,9 @@ func judge(samples []sample, batch, repeatEvery int, length time.Duration) Inges
 	latencies := make([]time.Duration, len(samples))
 	lags := make([]time.Duration, len(samples))
 	inTime := 0
-	acknowledged := make([]int, len(samples)) // for each new request, the most events that were ok
+	// For each new request, the most events that were ok. This can be too low when a
+	// request and its copy each succeed only partly, never too high.
+	acknowledged := make([]int, len(samples))
 	sent := make([]bool, len(samples))
 	for i, x := range samples {
 		first := original(i, repeatEvery)
