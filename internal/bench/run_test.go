@@ -216,7 +216,7 @@ func TestTooFewQuerySamplesFail(t *testing.T) {
 func TestRunsAgainstTheServer(t *testing.T) {
 	ctx := t.Context()
 	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
-	dataset, err := Load(ctx, url, clickHouseURL, 1, 20_000, false, func(int) {})
+	dataset, err := Load(ctx, url, clickHouseURL, 1, 20_000, false, false, func(int) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,11 +275,11 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	}
 	r.RepeatEvery = 0
 	dataset.Seed++
-	mixed, err := r.Mixed(ctx, 100, []int{2}, time.Second)
+	mixed, err := r.Mixed(ctx, 100, QueryNames, []int{2}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	warm, err := r.Warm(ctx)
+	warm, err := r.Warm(ctx, AllNames(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if ramp.Network.Samples != networkSamples {
 		t.Errorf("network check has %d samples", ramp.Network.Samples)
 	}
-	if len(mixed.Ingest) != 2 || len(mixed.Queries) != 4 || len(warm.Queries) != 5 {
+	if len(mixed.Ingest) != 2 || len(mixed.Queries) != 4 || len(warm.Queries) != len(AllNames()) {
 		t.Errorf("stages: %d ingest, %d mixed queries, %d warm queries", len(mixed.Ingest), len(mixed.Queries), len(warm.Queries))
 	}
 	// Events sent during a run must not change the answers.

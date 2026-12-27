@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -63,6 +62,7 @@ type Report struct {
 	Seed          uint64            `json:"seed"`
 	DatasetEvents int               `json:"dataset_events"`
 	Digest        string            `json:"digest"`
+	Logins        bool              `json:"logins"`
 	Postgres      string            `json:"postgres"`
 	Settings      map[string]string `json:"postgres_settings"` // those not at their default
 	Indexes       []Index           `json:"indexes"`           // on the events table in Postgres, when the run started
@@ -115,23 +115,24 @@ func (r *Runner) Ramp(ctx context.Context, start, maxRate, batch int, stage time
 	})
 }
 
-// Warm times each query alone with its data cached where it fits.
-func (r *Runner) Warm(ctx context.Context) (*Report, error) {
+// Warm times each query on its own with its data cached where it fits. Each runs on the
+// given number of clients at once.
+func (r *Runner) Warm(ctx context.Context, names []string, clients int) (*Report, error) {
 	return r.run(ctx, "queries-warm", false, func() error {
-		for _, name := range slices.Concat(QueryNames, []string{browserQuery}) {
+		for _, name := range names {
 			end := r.telemetry.begin(r.id, name, 0)
 			// One run first, not counted, to fill the cache.
 			if _, err := r.queries(ctx, []string{name}, 1, 1, queryBudget); err != nil {
 				return err
 			}
-			results, err := r.queries(ctx, []string{name}, 1, minSamplesForP99, queryBudget)
+			results, err := r.queries(ctx, []string{name}, clients, minSamplesForP99, queryBudget)
 			end()
 			if err != nil {
 				return err
 			}
 			r.addQueries("warm", results)
 		}
-		return r.savePlans(ctx)
+		return r.savePlans(ctx, names)
 	})
 }
 
@@ -151,7 +152,7 @@ func (r *Runner) Cold(ctx context.Context, name string) (*Report, error) {
 
 // Mixed sends events at a fixed rate while more and more clients run queries. The
 // first stage has none, to compare the others with.
-func (r *Runner) Mixed(ctx context.Context, rate int, clients []int, stage time.Duration) (*Report, error) {
+func (r *Runner) Mixed(ctx context.Context, rate int, names []string, clients []int, stage time.Duration) (*Report, error) {
 	return r.run(ctx, "mixed", true, func() error {
 		r.report.Batch = 1
 		for _, n := range append([]int{0}, clients...) {
@@ -165,7 +166,7 @@ func (r *Runner) Mixed(ctx context.Context, rate int, clients []int, stage time.
 					answers <- answer{}
 					return
 				}
-				results, err := r.queries(ctx, QueryNames, n, 0, stage)
+				results, err := r.queries(ctx, names, n, 0, stage)
 				answers <- answer{results, err}
 			}()
 			s, err := r.ingest(ctx, fmt.Sprintf("%d-clients", n), rate, 1, stage)
@@ -191,7 +192,7 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	r.client = newIngestClient(r.Connections)
 	r.telemetry = newTelemetry()
 	r.report = Report{ID: r.id, Kind: kind, Started: started, Commit: r.Commit, Host: r.Host, Client: r.Client, Server: r.Server, RepeatEvery: r.RepeatEvery, Connections: r.Connections,
-		Monitoring: r.PrometheusURL != "", Seed: r.Dataset.Seed, DatasetEvents: r.Dataset.Events, Digest: r.Dataset.Digest}
+		Monitoring: r.PrometheusURL != "", Seed: r.Dataset.Seed, DatasetEvents: r.Dataset.Events, Digest: r.Dataset.Digest, Logins: r.Dataset.Logins}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return nil, err
 	}

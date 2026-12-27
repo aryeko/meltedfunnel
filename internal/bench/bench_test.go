@@ -55,7 +55,7 @@ func TestLoadWaitsForOldSnapshots(t *testing.T) {
 
 	loaded := make(chan error, 1)
 	go func() {
-		_, err := bench.Load(ctx, url, clickHouseURL, 1, 20_000, false, func(int) {})
+		_, err := bench.Load(ctx, url, clickHouseURL, 1, 20_000, false, false, func(int) {})
 		loaded <- err
 	}()
 	monitor, err := pgx.Connect(ctx, url)
@@ -95,7 +95,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	ctx := t.Context()
 	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
 	load := func(replace bool) (*bench.Dataset, error) {
-		return bench.Load(ctx, url, clickHouseURL, 1, 50_000, replace, func(int) {})
+		return bench.Load(ctx, url, clickHouseURL, 1, 50_000, false, replace, func(int) {})
 	}
 	dataset, err := load(false)
 	if err != nil {
@@ -147,7 +147,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	if err := bench.CompareDatabases(ctx, url, clickHouseURL); err != nil {
 		t.Error(err)
 	}
-	kept, err := bench.Loaded(ctx, url, 1, 50_000, func(int) {})
+	kept, err := bench.Loaded(ctx, url, 1, 50_000, false, func(int) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +165,30 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	t.Cleanup(server.Close)
 	if err := bench.Verify(ctx, server.URL, dataset.Checks); err != nil {
 		t.Fatal(err)
+	}
+
+	// Logins change who past events belong to, and with that these answers.
+	linked, err := bench.Loaded(ctx, url, 1, 50_000, true, func(int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := bench.AddLogins(ctx, url, 1, 50_000); err != nil || n < 100 {
+		t.Fatalf("added %d logins, %v", n, err)
+	}
+	if n, err := bench.AddLogins(ctx, url, 1, 50_000); err != nil || n != 0 {
+		t.Errorf("added %d logins again, %v", n, err)
+	}
+	if _, err := bench.WaitUntilCopied(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	if err := bench.Verify(ctx, server.URL, linked.Checks); err != nil {
+		t.Fatal(err)
+	}
+	err = bench.Verify(ctx, server.URL, dataset.Checks)
+	for _, name := range []string{"unique_users/90d", "funnel/90d", "retention/90d", "person_timeline/busy"} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s is the same with logins", name)
+		}
 	}
 
 	// One missing event must be noticed, by the comparison and in the answers.

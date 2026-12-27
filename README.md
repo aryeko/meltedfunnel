@@ -72,7 +72,7 @@ curl http://localhost:8000/api/projects/1/query/ \
   }}'
 ```
 
-Four queries are supported, with field names from PostHog's query API. Any other
+These queries are supported, with field names from PostHog's query API. Any other
 field returns `400`, because ignoring a filter would return a wrong number that looks
 right.
 
@@ -82,6 +82,8 @@ right.
 | Active users per week | `"interval": "week"`, `"event": null`, `"math": "dau"` |
 | Top values of a property | Add `"trendsFilter": {"display": "ActionsBarValue"}` and `"breakdownFilter": {"breakdown": "country", "breakdown_limit": 10, "breakdown_hide_other_aggregation": true}` |
 | One user's latest events | `EventsQuery`, shown below |
+| Funnel | `FunnelsQuery`, shown below |
+| Weekly retention | `RetentionQuery`, shown below |
 
 ```bash
 curl http://localhost:8000/api/projects/1/query/ \
@@ -95,10 +97,66 @@ curl http://localhost:8000/api/projects/1/query/ \
   }}'
 ```
 
+How many people view a page, then sign up, then order, within 7 days of the view:
+
+```bash
+curl http://localhost:8000/api/projects/1/query/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  -d '{"query": {
+    "kind": "FunnelsQuery",
+    "dateRange": {"date_from": "2026-12-01", "date_to": "2026-12-31"},
+    "series": [
+      {"kind": "EventsNode", "event": "page_viewed"},
+      {"kind": "EventsNode", "event": "signed_up"},
+      {"kind": "EventsNode", "event": "order_completed"}
+    ],
+    "funnelsFilter": {"funnelWindowInterval": 7, "funnelWindowIntervalUnit": "day"}
+  }}'
+```
+
+How many of the people who first signed up in each week came back in later weeks:
+
+```bash
+curl http://localhost:8000/api/projects/1/query/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  -d '{"query": {
+    "kind": "RetentionQuery",
+    "dateRange": {"date_from": "2026-11-30", "date_to": "2026-12-27"},
+    "retentionFilter": {
+      "period": "Week",
+      "totalIntervals": 8,
+      "retentionType": "retention_first_ever_occurrence",
+      "targetEntity": {"id": "signed_up", "type": "events"},
+      "returningEntity": {"id": null, "type": "events"}
+    }
+  }}'
+```
+
 Days and weeks are in UTC, and weeks start on Monday.
+
+## One person, several IDs
+
+Before someone logs in, an app sends their events with a random ID. When they log in, send
+`$identify` with the known ID and the random one:
+
+```json
+{"event": "$identify", "distinct_id": "user_123", "properties": {"$anon_distinct_id": "anon-7"}}
+```
+
+From about a second later, active users, funnels and retention count both IDs as one person,
+also for past events. An `EventsQuery` with `"personId": "user_123"` in place of
+`properties` returns the events of all their IDs.
+
+An ID that already belongs to a known user is not merged into another one, so two people
+who share a computer stay two people.
+
+## Storage and limits
 
 Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
 to change that, or to `0` to keep everything in both.
+
+One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
+`QUERY_MEMORY_MB` to change it.
 
 ## Watch it
 
@@ -124,7 +182,7 @@ projects, users and event names have most of the events. The same `SEED` and `EV
 always give the same events.
 
 It then waits until ClickHouse has them all, checks that both databases hold the same
-events, and runs 340 queries over HTTP and compares each answer with one worked out while
+events, and runs 520 queries over HTTP and compares each answer with one worked out while
 generating, without SQL. `make verify` repeats these checks,
 but a later `make up` lets Postgres drop these old events, unless you set `KEEP_WEEKS=0`.
 

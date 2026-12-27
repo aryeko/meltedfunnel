@@ -71,6 +71,9 @@ services:
       BATCH_WAIT: ${BATCH_WAIT:-0s}
       # How many queries run at once. The rest wait, so that events still get stored.
       MAX_QUERIES: ${MAX_QUERIES:-4}
+      # The most memory that ClickHouse may use for one query. Four at once then leave room
+      # in its 8 GB for storing events. 0 sets no limit.
+      QUERY_MEMORY_MB: ${QUERY_MEMORY_MB:-1500}
       # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
