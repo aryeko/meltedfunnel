@@ -114,3 +114,10 @@ To measure the system, see [bench/README.md](bench/README.md).
 You need Go 1.27 or later. `make test` runs the tests against the Postgres
 container, each in its own temporary database. `make check` checks formatting and
 runs vet.
+
+## Design documents
+
+- [Product requirements](docs/prd.md): what is being built, for whom, and what counts as done.
+- [System design](docs/system-design.md): the overall architecture, and step 0 in detail.
+- Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md) and
+  [3](docs/step-3/design.md) (draft). Step 0 has none of its own.
