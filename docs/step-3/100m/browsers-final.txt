@@ -1,0 +1,164 @@
+Sun Dec 27 10:42:07 IST 2026
+Timing is on.
+  value  |  total  
+---------+---------
+ Chrome  | 3847088
+ Safari  | 2118758
+ Edge    | 1510992
+ Firefox |  824441
+ Opera   |  658807
+(5 rows)
+
+Time: 7304.983 ms (00:07.305)
+  value  |  total  
+---------+---------
+ Chrome  | 3847088
+ Safari  | 2118758
+ Edge    | 1510992
+ Firefox |  824441
+ Opera   |  658807
+(5 rows)
+
+Time: 7229.501 ms (00:07.230)
+  value  |  total  
+---------+---------
+ Chrome  | 3847088
+ Safari  | 2118758
+ Edge    | 1510992
+ Firefox |  824441
+ Opera   |  658807
+(5 rows)
+
+Time: 7622.628 ms (00:07.623)
+  value  |  total  
+---------+---------
+ Chrome  | 3847088
+ Safari  | 2118758
+ Edge    | 1510992
+ Firefox |  824441
+ Opera   |  658807
+(5 rows)
+
+Time: 7502.869 ms (00:07.503)
+  value  |  total  
+---------+---------
+ Chrome  | 3847088
+ Safari  | 2118758
+ Edge    | 1510992
+ Firefox |  824441
+ Opera   |  658807
+(5 rows)
+
+Time: 7613.583 ms (00:07.614)
+  value  |  total  
+---------+---------
+ Chrome  | 3847088
+ Safari  | 2118758
+ Edge    | 1510992
+ Firefox |  824441
+ Opera   |  658807
+(5 rows)
+
+Time: 7207.955 ms (00:07.208)
+                                                                                                                       QUERY PLAN                                                                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=6571654.95..6571654.97 rows=10 width=72) (actual time=7612.611..7616.399 rows=5.00 loops=1)
+   Buffers: shared hit=8725 read=3691105, temp read=30013 written=30101
+   I/O Timings: shared read=8659.620, temp read=101.331 write=79.492
+   ->  Sort  (cost=6571654.95..6594029.89 rows=8949976 width=72) (actual time=7612.610..7616.398 rows=5.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=8725 read=3691105, temp read=30013 written=30101
+         I/O Timings: shared read=8659.620, temp read=101.331 write=79.492
+         ->  Subquery Scan on counts  (cost=5156877.47..6378249.18 rows=8949976 width=72) (actual time=7124.267..7613.783 rows=5.00 loops=1)
+               Buffers: shared hit=8725 read=3691105, temp read=30013 written=30101
+               I/O Timings: shared read=8659.620, temp read=101.331 write=79.492
+               ->  GroupAggregate  (cost=5156877.47..6378249.18 rows=8949976 width=40) (actual time=7124.190..7613.404 rows=5.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'browser'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=8725 read=3691105, temp read=30013 written=30101
+                     I/O Timings: shared read=8659.620, temp read=101.331 write=79.492
+                     ->  Gather Merge  (cost=5156877.47..6199249.66 rows=8949976 width=32) (actual time=6760.016..7340.230 rows=8960086.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=8725 read=3691105, temp read=30013 written=30101
+                           I/O Timings: shared read=8659.620, temp read=101.331 write=79.492
+                           ->  Sort  (cost=5155877.45..5165200.34 rows=3729155 width=32) (actual time=6735.706..6848.360 rows=2986695.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'browser'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 40440kB
+                                 Buffers: shared hit=8725 read=3691105, temp read=30013 written=30101
+                                 I/O Timings: shared read=8659.620, temp read=101.331 write=79.492
+                                 Worker 0:  Sort Method: external merge  Disk: 39952kB
+                                 Worker 1:  Sort Method: external merge  Disk: 39736kB
+                                 ->  Parallel Append  (cost=0.00..4570381.40 rows=3729155 width=32) (actual time=0.668..6158.013 rows=2986695.33 loops=3)
+                                       Buffers: shared hit=8649 read=3691105
+                                       I/O Timings: shared read=8659.620
+                                       ->  Parallel Seq Scan on events_2026_09_07 events_11  (cost=0.00..354072.72 rows=294725 width=32) (actual time=0.794..1425.285 rows=696617.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7081162
+                                             Buffers: shared hit=564 read=287216
+                                             I/O Timings: shared read=707.335
+                                       ->  Parallel Seq Scan on events_2026_08_10 events_7  (cost=0.00..354058.62 rows=291832 width=32) (actual time=0.568..1426.997 rows=695504.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7082274
+                                             Buffers: shared hit=564 read=287224
+                                             I/O Timings: shared read=663.039
+                                       ->  Parallel Seq Scan on events_2026_07_06 events_2  (cost=0.00..354032.90 rows=286810 width=32) (actual time=1.360..1370.526 rows=697491.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7080287
+                                             Buffers: shared hit=564 read=287216
+                                             I/O Timings: shared read=560.120
+                                       ->  Parallel Seq Scan on events_2026_07_20 events_4  (cost=0.00..354032.78 rows=293582 width=32) (actual time=2.899..1310.669 rows=697518.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7080260
+                                             Buffers: shared hit=564 read=287182
+                                             I/O Timings: shared read=532.389
+                                       ->  Parallel Seq Scan on events_2026_09_14 events_12  (cost=0.00..354028.87 rows=296169 width=32) (actual time=4.972..1393.965 rows=697092.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7080685
+                                             Buffers: shared hit=564 read=287168
+                                             I/O Timings: shared read=690.696
+                                       ->  Parallel Seq Scan on events_2026_07_27 events_5  (cost=0.00..354025.88 rows=292343 width=32) (actual time=0.656..1438.696 rows=696288.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7081489
+                                             Buffers: shared hit=564 read=287192
+                                             I/O Timings: shared read=717.890
+                                       ->  Parallel Seq Scan on events_2026_08_31 events_10  (cost=0.00..354018.01 rows=286650 width=32) (actual time=13.611..1351.751 rows=697131.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7080646
+                                             Buffers: shared hit=564 read=287200
+                                             I/O Timings: shared read=706.069
+                                       ->  Parallel Seq Scan on events_2026_08_03 events_6  (cost=0.00..354017.31 rows=287155 width=32) (actual time=11.916..1350.891 rows=696568.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7081210
+                                             Buffers: shared hit=564 read=287208
+                                             I/O Timings: shared read=711.083
+                                       ->  Parallel Seq Scan on events_2026_07_13 events_3  (cost=0.00..354016.13 rows=293653 width=32) (actual time=9.317..512.831 rows=232624.00 loops=3)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 2359968
+                                             Buffers: shared hit=1692 read=286040
+                                             I/O Timings: shared read=850.575
+                                       ->  Parallel Seq Scan on events_2026_08_24 events_9  (cost=0.00..354004.66 rows=287058 width=32) (actual time=4.252..1286.205 rows=696709.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7081069
+                                             Buffers: shared hit=658 read=287092
+                                             I/O Timings: shared read=639.120
+                                       ->  Parallel Seq Scan on events_2026_08_17 events_8  (cost=0.00..353996.46 rows=288158 width=32) (actual time=1.488..1359.632 rows=696585.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7081193
+                                             Buffers: shared hit=564 read=287176
+                                             I/O Timings: shared read=622.410
+                                       ->  Parallel Seq Scan on events_2026_09_21 events_13  (cost=0.00..353981.56 rows=285642 width=32) (actual time=1.534..1528.039 rows=696787.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 7080991
+                                             Buffers: shared hit=659 read=287087
+                                             I/O Timings: shared read=655.209
+                                       ->  Parallel Seq Scan on events_2026_06_29 events_1  (cost=0.00..303449.73 rows=245378 width=32) (actual time=0.640..1234.668 rows=597924.00 loops=1)
+                                             Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = 1) AND (event = 'page_viewed'::text))
+                                             Rows Removed by Filter: 6068743
+                                             Buffers: shared hit=564 read=246104
+                                             I/O Timings: shared read=603.686
+ Planning Time: 7.886 ms
+ Execution Time: 7621.606 ms
+(97 rows)
+
+Time: 7682.037 ms (00:07.682)

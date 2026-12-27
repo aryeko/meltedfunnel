@@ -1,0 +1,74 @@
+{
+  "id": "20261227-092314-query-cold-timeline",
+  "kind": "query-cold-timeline",
+  "started": "2026-12-27T09:23:14.727300378Z",
+  "ended": "2026-12-27T09:23:41.940594919Z",
+  "commit": "step-1-6-g827073f7650e",
+  "host": "Apple M5 Max, 36 GB, macOS 27.3; Docker 29.10.2, 18 CPUs, 20962922496 bytes",
+  "client": "in Docker, on the same machine, 8 CPUs",
+  "server_settings": "POOL_SIZE=16 DB_PARAMS= WRITERS=4 MAX_BATCH=1000 BATCH_WAIT=0s",
+  "monitoring": true,
+  "seed": 1,
+  "dataset_events": 100000000,
+  "digest": "bb1d104d5a40567a9c036f86026ec08d367746a4b7e1b06fa5437eddff2f4ba7",
+  "postgres": "PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "postgres_settings": {
+    "DateStyle": "ISO, MDY",
+    "TimeZone": "Etc/UTC",
+    "autovacuum_worker_slots": "16",
+    "default_text_search_config": "pg_catalog.english",
+    "dynamic_shared_memory_type": "posix",
+    "lc_messages": "en_US.utf8",
+    "lc_monetary": "en_US.utf8",
+    "lc_numeric": "en_US.utf8",
+    "lc_time": "en_US.utf8",
+    "listen_addresses": "*",
+    "log_timezone": "Etc/UTC",
+    "max_connections": "100",
+    "max_wal_size": "1GB",
+    "min_wal_size": "80MB",
+    "shared_buffers": "128MB",
+    "shared_preload_libraries": "pg_stat_statements",
+    "track_io_timing": "on",
+    "track_wal_io_timing": "on"
+  },
+  "indexes": [
+    {
+      "name": "events_project_uuid",
+      "definition": "CREATE UNIQUE INDEX events_project_uuid ON public.events USING btree (project_id, uuid)",
+      "bytes": 7268671488
+    },
+    {
+      "name": "events_trend",
+      "definition": "CREATE INDEX events_trend ON public.events USING btree (project_id, event, \"timestamp\")",
+      "bytes": 9203195904
+    },
+    {
+      "name": "events_unique_users",
+      "definition": "CREATE INDEX events_unique_users ON public.events USING btree (project_id, date_trunc('week'::text, \"timestamp\", 'UTC'::text), distinct_id, \"timestamp\")",
+      "bytes": 8185536512
+    }
+  ],
+  "network": {
+    "samples": 500,
+    "p50_ms": 0.052,
+    "p99_ms": 0.231,
+    "max_ms": 0.454
+  },
+  "connections": 256,
+  "queries": [
+    {
+      "name": "timeline",
+      "cache": "cold",
+      "clients": 1,
+      "latency": {
+        "samples": 1,
+        "p50_ms": 26372.288,
+        "p99_ms": null,
+        "max_ms": 26372.288
+      },
+      "errors": [],
+      "failed": false
+    }
+  ]
+}
