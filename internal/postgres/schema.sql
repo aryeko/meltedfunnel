@@ -1,3 +1,7 @@
+-- The server and the benchmark can start together, and IF NOT EXISTS alone does not
+-- keep them from creating the same thing twice. Held until this script commits.
+SELECT pg_advisory_xact_lock(hashtext('meltedfunnel schema'));
+
 CREATE TABLE IF NOT EXISTS projects (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name          text   NOT NULL,

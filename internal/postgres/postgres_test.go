@@ -62,3 +62,22 @@ func TestBatchesWithTheSameEventsDoNotDeadlock(t *testing.T) {
 		t.Errorf("%d events stored, want %d", stored, rounds*size)
 	}
 }
+
+// The server and the benchmark's loader can both start on a new database.
+func TestOpensAtTheSameTime(t *testing.T) {
+	for range 5 {
+		url := postgrestest.NewDatabase(t)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				store, err := postgres.Open(t.Context(), url, 1, metrics.New())
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				store.Close()
+			})
+		}
+		wg.Wait()
+	}
+}
