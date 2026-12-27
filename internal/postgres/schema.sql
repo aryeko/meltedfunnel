@@ -5,8 +5,7 @@ CREATE TABLE IF NOT EXISTS projects (
     read_key_hash bytea  NOT NULL UNIQUE  -- runs queries
 );
 
--- Step 0 has no index on purpose, not even a primary key: the baseline that
--- step 1 is measured against. A retried event is therefore stored twice.
+-- There is no primary key, so a retried event is stored twice.
 CREATE TABLE IF NOT EXISTS events (
     project_id  bigint      NOT NULL,
     timestamp   timestamptz NOT NULL,
@@ -16,3 +15,13 @@ CREATE TABLE IF NOT EXISTS events (
     distinct_id text        NOT NULL,
     properties  jsonb       NOT NULL
 );
+
+-- docs/step-1 measures what each index gains and costs.
+
+-- Events per day.
+CREATE INDEX IF NOT EXISTS events_trend ON events (project_id, event, timestamp);
+
+-- Active users per week. Holds the rows in the order the count needs, so there is
+-- nothing to sort. The date_trunc expression must match the query's.
+CREATE INDEX IF NOT EXISTS events_unique_users
+    ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);

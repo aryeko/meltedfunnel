@@ -21,25 +21,23 @@ Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (
 
 ## Comparing indexes
 
-The server creates no index on events. `INDEXES` adds candidates for one run, so the gain
-for reads and the cost for writes can be measured for each index alone:
+The server creates two indexes on events, chosen in [step 1](../docs/step-1/README.md).
+`INDEXES` adds candidates for one run, to measure what another index gains for reads and
+costs for writes:
 
 ```bash
-make bench RUN=queries INDEXES=trend REPLACE=1
-make bench RUN=ingest INDEXES=trend,timeline START=6400 MAX_RATE=51200 REPLACE=1
+make bench RUN=queries INDEXES=timeline REPLACE=1
+make bench RUN=ingest INDEXES=timeline START=6400 MAX_RATE=51200 REPLACE=1
 ```
 
 `START` skips the low rates, so this ramp has four stages at most. Compare it only with
 runs that used the same `START`: the skipped stages would have added events to the table.
 
-| Name | Index on `events` |
-|---|---|
-| `trend` | `(project_id, event, timestamp)` |
-| `unique_users` | `(project_id, timestamp) INCLUDE (distinct_id)` |
-| `unique_users_sorted` | `(project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp)` |
-| `timeline` | `(project_id, distinct_id, timestamp, uuid)` |
+The candidates are listed in [`internal/bench/indexes.go`](../internal/bench/indexes.go).
+Both are left over from step 1, which rejected them. To repeat step 1's comparison of each
+index alone, check out commit `e1c5a3a`, where the server creates none.
 
-Each load removes the candidates it was not asked for. They are created before the rows,
+Each load removes the candidates it was not asked for. All indexes exist before the rows,
 so they grow by inserts as they would in use, and loading takes longer. `report.json`
 lists the indexes a run had, with their sizes.
 
