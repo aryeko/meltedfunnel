@@ -38,7 +38,7 @@ By C1’s rule the case is proven, for one reason only: questions nobody counted
 | Active users per week | 149 ms |
 | Breakdown by `browser`, run directly in Postgres | **7.2 to 7.7 s** |
 
-The `browser` time is being checked again. A clean-up after loading (`VACUUM`) had not marked the table’s pages as visible for some of step 2’s measurements at 100M, which makes certain queries slower than they should be.
+Some of step 2’s times at 100M were too slow, because `VACUUM` had not marked the table’s pages. The `browser` time was checked and is not affected. In step 4’s own control run, with twice the hardware, it took 6.3 to 7.0 s, and 10.1 s once.
 
 **Why not write straight to ClickHouse?** It is common, and simpler to run. Two things make it a poor fit here:
 
@@ -214,8 +214,8 @@ Arye answered before the first run. Claude’s guesses, added afterwards and als
 | # | Question | Arye’s prediction | Measured |
 | --- | --- | --- | --- |
 | P1 | At 100M events, which queries does step 3 still answer within 1 s, and does the `browser` breakdown pass? | “IMO all except user timeline”. Read as: `browser` passes too | All four pass, the timeline in 0.5 ms. `browser` fails, with 7.2 to 7.7 s |
-| P2 | In ClickHouse at 100M, which of the four queries is fastest, and which is slowest? | “top values” is fastest, “daily events and weekly users will be similar”. No slowest named |  |
-| P3 | Without totals and query indexes, but with copying on, what rate does Postgres hold? Step 3 holds 25,600 per second, step 2 held 51,200 | “\~120K” |  |
-| P4 | With 16 query clients at 12,800 events per second, what runs out first, and in which database? | ClickHouse’s connections, “or something” else in ClickHouse. Not sure whether copying suffers when ClickHouse is busy |  |
-| P5 | How far behind are charts at 12,800 events per second? | “1s is enough so ill go with flat”. Read as: about 1 s, and not growing |  |
-| P6 | How much disk do 100M events take in ClickHouse? In Postgres they take about 30 GB without indexes | “4GB” |  |
+| P2 | In ClickHouse at 100M, which of the four queries is fastest, and which is slowest? | “top values” is fastest, “daily events and weekly users will be similar”. No slowest named | The timeline is fastest (16 ms), just ahead of events per day (20 ms). Top countries is slowest, 359 ms |
+| P3 | Without totals and query indexes, but with copying on, what rate does Postgres hold? Step 3 holds 25,600 per second, step 2 held 51,200 | “\~120K” | 25,600 per second, in 2 of 3 runs. Short disk stalls set the limit |
+| P4 | With 16 query clients at 12,800 events per second, what runs out first, and in which database? | ClickHouse’s connections, “or something” else in ClickHouse. Not sure whether copying suffers when ClickHouse is busy | ClickHouse’s CPU: all 4 in use. Copying did not suffer |
+| P5 | How far behind are charts at 12,800 events per second? | “1s is enough so ill go with flat”. Read as: about 1 s, and not growing | About 1 s, and not growing |
+| P6 | How much disk do 100M events take in ClickHouse? In Postgres they take about 30 GB without indexes | “4GB” | 7.6 GB |

@@ -3,7 +3,7 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 to 3 are done. The dashboard for end users comes later.
+**Status:** steps 0 to 4 are done. The dashboard for end users comes later.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
@@ -11,12 +11,16 @@ load, fix it, repeat.
 | [1](docs/step-1/README.md) | Two indexes | 12,800 events/s | 0.3 s |
 | [2](docs/step-2/README.md) | Many events per commit; a retry is stored once | 51,200 events/s | Not measured again |
 | [3](docs/step-3/README.md) | Running totals, weekly partitions, a third index, 4 queries at once | 25,600 events/s | 15 ms |
+| [4](docs/step-4/README.md) | ClickHouse answers queries, Postgres accepts events | 25,600 events/s | 43 ms |
 
 From step 2 the load client has 8 CPUs instead of 4. Measured the same way, step 1 held
 25,600 events/s.
 
 Step 3 stores fewer events per second when nobody is querying, but holds 12,800 with 16
 clients querying, where step 2 stored 576. One of its three runs just missed 25,600.
+
+Step 4 is slower on the queries that step 3 counted in advance, but fast on any other: at 100M
+events, a breakdown by browser takes 0.4 s instead of about 7. Queries no longer slow down ingest.
 
 Each step has a git tag, such as `step-0`, and a write-up with its results.
 
@@ -138,5 +142,5 @@ runs vet.
 
 - [Product requirements](docs/prd.md): what is being built, for whom, and what counts as done.
 - [System design](docs/system-design.md): the overall architecture, and step 0 in detail.
-- Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md) and
-  [3](docs/step-3/design.md). Step 0 has none of its own.
+- Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md),
+  [3](docs/step-3/design.md) and [4](docs/step-4/design.md). Step 0 has none of its own.
