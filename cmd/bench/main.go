@@ -20,7 +20,8 @@ import (
 )
 
 const usage = `usage:
-  bench load -events <count> [-seed <n>] [-replace]    fill the events table
+  bench load -events <count> [-seed <n>] [-indexes <names>] [-replace]
+                                                       fill the events table
   bench verify                                         check the server's answers
   bench ingest [-start <n>] [-max <n>] [-batch <n>]    double the event rate until it fails
   bench warm                                           time each query, data cached
@@ -136,9 +137,14 @@ func load(ctx context.Context, file string, args []string) error {
 	events := flags.Int("events", 0, "number of events")
 	seed := flags.Uint64("seed", 1, "the same seed and count give the same events")
 	replace := flags.Bool("replace", false, "delete ALL existing events first")
+	indexes := flags.String("indexes", "", "candidate indexes to create, separated by commas: "+strings.Join(bench.IndexNames(), ", "))
 	flags.Parse(args)
 
-	d, err := bench.Load(ctx, os.Getenv("DATABASE_URL"), *seed, *events, *replace, func(n int) {
+	var names []string
+	if *indexes != "" {
+		names = strings.Split(*indexes, ",")
+	}
+	d, err := bench.Load(ctx, os.Getenv("DATABASE_URL"), *seed, *events, names, *replace, func(n int) {
 		fmt.Printf("%d of %d events\n", n, *events)
 	})
 	if errors.Is(err, bench.ErrNotEmpty) {
@@ -156,6 +162,9 @@ func load(ctx context.Context, file string, args []string) error {
 	}
 	fmt.Printf("loaded %d events, seed %d\ndigest %s\ntable %d bytes, %d per event\n",
 		d.Events, d.Seed, d.Digest, d.TableBytes, d.TableBytes/int64(d.Events))
+	for _, index := range d.Indexes {
+		fmt.Printf("index %s %d bytes, %d per event\n", index.Name, index.Bytes, index.Bytes/int64(d.Events))
+	}
 	return nil
 }
 

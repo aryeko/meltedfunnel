@@ -21,7 +21,8 @@ type Dataset struct {
 	Seed       uint64  `json:"seed"`
 	Events     int     `json:"events"`
 	Digest     string  `json:"digest"`
-	TableBytes int64   `json:"table_bytes"`
+	TableBytes int64   `json:"table_bytes"` // without indexes
+	Indexes    []Index `json:"indexes"`
 	Checks     []Check `json:"checks"`
 }
 
@@ -30,8 +31,11 @@ var ErrNotEmpty = errors.New("the events table is not empty")
 
 // Load fills the events table with a dataset. It writes with COPY, not through the
 // API, which would take hours for a large one. Existing events are deleted if
-// replace is set.
-func Load(ctx context.Context, databaseURL string, seed uint64, count int, replace bool, progress func(int)) (*Dataset, error) {
+// replace is set. The table gets the named candidate indexes and loses the others.
+func Load(ctx context.Context, databaseURL string, seed uint64, count int, indexes []string, replace bool, progress func(int)) (*Dataset, error) {
+	if err := checkIndexNames(indexes); err != nil {
+		return nil, err
+	}
 	if count < 1 || count > maxEvents {
 		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
 	}
@@ -56,6 +60,11 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, repla
 			return ErrNotEmpty
 		}
 		if _, err := tx.Exec(ctx, "TRUNCATE events"); err != nil {
+			return err
+		}
+		// Indexes are created before the rows, so they grow by inserts as they would
+		// in use. Building them afterwards would pack them tighter.
+		if err := setIndexes(ctx, tx, indexes); err != nil {
 			return err
 		}
 		loaded := 0
@@ -84,8 +93,11 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, repla
 	}
 
 	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
-	if err := conn.QueryRow(ctx, "SELECT pg_total_relation_size('events')").Scan(&d.TableBytes); err != nil {
+	if err := conn.QueryRow(ctx, "SELECT pg_table_size('events')").Scan(&d.TableBytes); err != nil {
 		return nil, err
+	}
+	if d.Indexes, err = readIndexes(ctx, conn); err != nil {
+		return nil, fmt.Errorf("read indexes: %w", err)
 	}
 	d.Checks, err = a.checks(ids, keys)
 	return d, err

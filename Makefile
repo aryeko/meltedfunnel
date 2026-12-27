@@ -2,6 +2,7 @@ DB_URL = postgres://meltedfunnel:meltedfunnel@127.0.0.1:5433/meltedfunnel
 
 EVENTS ?= 1000000
 SEED ?= 1
+INDEXES ?=
 export BENCH_USER := $(shell id -u):$(shell id -g)
 
 .PHONY: up observe down bench load verify test check
@@ -16,12 +17,12 @@ down: ## Stop everything, keeping the data
 	docker compose --profile observability down
 
 bench: ## Run a benchmark: RUN=ingest, batch, queries or mixed. See bench/README.md
-	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) bench/run.sh $(RUN)
+	EVENTS=$(EVENTS) SEED=$(SEED) INDEXES=$(INDEXES) REPLACE=$(REPLACE) bench/run.sh $(RUN)
 
 load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 deletes all events first
 	docker compose build bench
 	mkdir -p bench/out
-	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) $(if $(filter 1,$(REPLACE)),-replace)
+	docker compose run --rm bench load -events $(EVENTS) -seed $(SEED) -indexes "$(INDEXES)" $(if $(filter 1,$(REPLACE)),-replace)
 	docker compose restart server
 	$(MAKE) verify
 

@@ -16,8 +16,32 @@ stops until you add `REPLACE=1`.
 | `queries` | How slow is each query at this data size? | Each query alone: once with empty caches, then 100 times |
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
 
-Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
-`MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
+Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (3), `STAGE` (60s),
+`START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
+
+## Comparing indexes
+
+The server creates no index on events. `INDEXES` adds candidates for one run, so the gain
+for reads and the cost for writes can be measured for each index alone:
+
+```bash
+make bench RUN=queries INDEXES=trend REPLACE=1
+make bench RUN=ingest INDEXES=trend,timeline START=6400 MAX_RATE=51200 REPLACE=1
+```
+
+`START` skips the low rates, so this ramp has four stages at most. Compare it only with
+runs that used the same `START`: the skipped stages would have added events to the table.
+
+| Name | Index on `events` |
+|---|---|
+| `trend` | `(project_id, event, timestamp)` |
+| `unique_users` | `(project_id, timestamp) INCLUDE (distinct_id)` |
+| `unique_users_sorted` | `(project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp)` |
+| `timeline` | `(project_id, distinct_id, timestamp, uuid)` |
+
+Each load removes the candidates it was not asked for. They are created before the rows,
+so they grow by inserts as they would in use, and loading takes longer. `report.json`
+lists the indexes a run had, with their sizes.
 
 ## Where the load comes from
 

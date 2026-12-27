@@ -99,7 +99,10 @@ func collect[T any](ctx context.Context, s *Store, name string, scan pgx.RowToFu
 
 	start = time.Now()
 	defer func() { s.metrics.ObserveQuery(name, metrics.StageExecute, start) }()
-	rows, err := conn.Query(ctx, sql, args...)
+	// pgx's default keeps a prepared statement, and after five runs Postgres may switch
+	// it to a plan made without the real values. That plan guesses a handful of rows
+	// where there are millions, and picks the wrong index. This mode plans every time.
+	rows, err := conn.Query(ctx, sql, append([]any{pgx.QueryExecModeCacheDescribe}, args...)...)
 	if err != nil {
 		return nil, err
 	}

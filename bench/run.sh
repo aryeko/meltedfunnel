@@ -7,8 +7,10 @@ cd "$(dirname "$0")/.."
 run=${1:-}
 EVENTS=${EVENTS:-1000000}
 SEED=${SEED:-1}
+INDEXES=${INDEXES:-}
 REPEATS=${REPEATS:-3}
 STAGE=${STAGE:-60s}
+START=${START:-}
 MONITORING=${MONITORING:-1}
 RATE=${RATE:-}
 MAX_RATE=${MAX_RATE:-409600}
@@ -123,7 +125,7 @@ esac
 replace=
 [[ ${REPLACE:-} == 1 ]] && replace=-replace
 load() {
-  bench load -events "$EVENTS" -seed "$SEED" $replace
+  bench load -events "$EVENTS" -seed "$SEED" -indexes "$INDEXES" $replace
   replace=-replace
   docker compose restart server
   bench verify
@@ -144,14 +146,14 @@ for ((i = 1; i <= REPEATS; i++)); do
   case $run in
     ingest)
       load
-      measure ingest -connections "$CONNECTIONS" -batch 1 -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -batch 1 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     batch)
       load
-      measure ingest -connections "$CONNECTIONS" -batch 10 -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -batch 10 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
       load
       # 100 events a second would be one request a second: too few for a p99.
-      measure ingest -connections "$CONNECTIONS" -batch 100 -start 400 -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     queries)
       for query in trend unique_users breakdown timeline; do
