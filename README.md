@@ -182,7 +182,7 @@ projects, users and event names have most of the events. The same `SEED` and `EV
 always give the same events.
 
 It then waits until ClickHouse has them all, checks that both databases hold the same
-events, and runs 520 queries over HTTP and compares each answer with one worked out while
+events, and runs 540 queries over HTTP and compares each answer with one worked out while
 generating, without SQL. `make verify` repeats these checks,
 but a later `make up` lets Postgres drop these old events, unless you set `KEEP_WEEKS=0`.
 

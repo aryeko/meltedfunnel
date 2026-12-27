@@ -82,7 +82,7 @@ ClickHouse has a function for this, [`windowFunnel`](https://clickhouse.com/docs
 
 ```sql
 SELECT level, count() FROM (
-    SELECT windowFunnel(604800000000, 'strict_once')( -- 7 days, in microseconds
+    SELECT windowFunnel(604800000000)( -- 7 days, in microseconds
         micros, event = 'page_viewed', event = 'signed_up', event = 'order_completed') AS level
     FROM events_with_person -- stands for the events joined to the links
     WHERE event IN ('page_viewed', 'signed_up', 'order_completed') -- plus project and dates
@@ -90,8 +90,12 @@ SELECT level, count() FROM (
 ) GROUP BY level
 ```
 
-- **One event can count as two steps.** For “viewed a page, then viewed a page”, a single view returns 2 of 2. The mode `strict_once` returns 1, as PostHog’s rule asks.
+- **One event can count as two steps.** For “viewed a page, then viewed a page”, a single view returns 2 of 2. Such a funnel gets one row for each step that an event can be, ordered so that an event can only follow others. The next section says why the function’s own fix was dropped.
 - **It rejects our time type.** The time is passed as a whole number of microseconds.
+
+### What changed while building
+
+The first version used `windowFunnel`’s mode `strict_once`, which also keeps one event from counting twice. The first run at 10M events stopped it: a funnel over the 10 most common events hit the memory limit of 1.5 GB in 8 of 20 projects, and in 13 with logins. With 5 steps the most was 0.1 GB. [The code](https://github.com/ClickHouse/ClickHouse/blob/26.8/src/AggregateFunctions/AggregateFunctionWindowFunnel.cpp) explains it: this mode keeps every combination of a person’s events that could still complete the funnel, so one busy person is enough. The default mode keeps one time per step.
 
 ### The retention query
 

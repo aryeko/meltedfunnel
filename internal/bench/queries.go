@@ -42,6 +42,7 @@ var targets = map[string]string{
 	"person_timeline": "person_timeline/busy",
 	"funnel":          "funnel/90d",
 	"funnel_twice":    "funnel_twice/90d",
+	"funnel_again":    "funnel_again/90d",
 	"funnel_5":        "funnel_5/90d",
 	"funnel_10":       "funnel_10/90d",
 	"retention":       "retention/90d",

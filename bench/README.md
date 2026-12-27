@@ -31,7 +31,8 @@ It works with `KEEP=1` too, and then `waited` says how long applying them took.
 | `trend`, `unique_users`, `breakdown`, `timeline` | The four of every step. The default for `mixed` |
 | `browsers` | A breakdown by a property that no step counted in advance |
 | `funnel`, `retention` | Three steps in 7 days, and weekly retention. With the ones above, the default for `queries` |
-| `funnel_twice`, `funnel_5`, `funnel_10` | The most common event twice, and the 5 and 10 most common ones |
+| `funnel_5`, `funnel_10` | The 5 and 10 most common events |
+| `funnel_twice`, `funnel_again` | The most common event twice, and the two most common ones in turns, 5 steps |
 | `person_timeline` | The latest events of all IDs of one person |
 
 `CLIENTS` sets how many query clients run at once: one number for `queries` (1), or one for

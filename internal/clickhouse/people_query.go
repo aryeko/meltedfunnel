@@ -19,22 +19,42 @@ const MaxFunnelSteps = 10
 // windowFunnel takes only whole numbers that are not negative.
 const funnelTimeSQL = `toUInt64(toUnixTimestamp64Micro(timestamp) + 2208988800000000)`
 
-// FunnelSQL counts people by the last step they reached. strict_once keeps one event from
-// counting as two steps, if a step is there twice. It takes the arguments of FunnelArgs.
+// FunnelSQL counts people by the last step they reached. It takes the arguments of FunnelArgs.
+//
+// By default, windowFunnel needs little memory, but counts one event as two steps if both
+// have its name. Its mode strict_once does not, but it keeps every combination of a person's
+// events, so a busy person can need gigabytes.
 func FunnelSQL(steps []string, window time.Duration) string {
 	conditions, names := make([]string, len(steps)), make([]string, len(steps))
 	for i := range steps {
 		names[i] = fmt.Sprintf("$%d", i+4)
 		conditions[i] = "event = " + names[i]
 	}
+	list := strings.Join(names, ", ")
+	from := `
+    FROM events` + linkSQL + `
+    WHERE project_id = $1 AND event IN (` + list + `) AND toDate32(timestamp) >= toDate32($2) AND toDate32(timestamp) < toDate32($3)`
+	micros, person := funnelTimeSQL, personSQL
+	if len(slices.Compact(slices.Sorted(slices.Values(steps)))) < len(steps) {
+		// Make one row for each step that an event can be, the last step first. An event can
+		// then only follow others. A 16th of a microsecond keeps these rows in order, and is
+		// too short to change which events are inside the window.
+		from = `
+    FROM (
+        SELECT ` + personSQL + ` AS person, ` + funnelTimeSQL + ` AS micros,
+            arrayJoin(arrayFilter((i, name) -> name = event, range(` + fmt.Sprint(len(steps)) + `), [` + list + `])) AS step` + from + `
+    )`
+		micros, person = "toUInt64(micros * 16 + 15 - step)", "person"
+		window *= 16
+		for i := range steps {
+			conditions[i] = fmt.Sprintf("step = %d", i)
+		}
+	}
 	return fmt.Sprintf(`
 SELECT reached, count() FROM (
-    SELECT windowFunnel(%d, 'strict_once')(%s, %s) AS reached
-    FROM events%s
-    WHERE project_id = $1 AND event IN (%s) AND toDate32(timestamp) >= toDate32($2) AND toDate32(timestamp) < toDate32($3)
+    SELECT windowFunnel(%d)(%s, %s) AS reached%s
     GROUP BY %s
-) GROUP BY reached`, window.Microseconds(), funnelTimeSQL, strings.Join(conditions, ", "), linkSQL,
-		strings.Join(names, ", "), personSQL)
+) GROUP BY reached`, window.Microseconds(), micros, strings.Join(conditions, ", "), from, person)
 }
 
 // FunnelArgs are the arguments of FunnelSQL.

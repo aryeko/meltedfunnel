@@ -449,14 +449,14 @@ func TestPeople(t *testing.T) {
 	url := postgrestest.NewDatabase(t)
 	store, columns := open(t, url)
 	var batch []*postgres.Event
-	var id byte
+	var id uint16
 	add := func(project int64, who, name, at, properties string) {
 		id++
 		when, err := time.Parse(time.RFC3339, at)
 		if err != nil {
 			t.Fatal(err)
 		}
-		batch = append(batch, &postgres.Event{ProjectID: project, UUID: uuid.UUID{15: id}, Name: name, DistinctID: who,
+		batch = append(batch, &postgres.Event{ProjectID: project, UUID: uuid.UUID{14: byte(id >> 8), 15: byte(id)}, Name: name, DistinctID: who,
 			Timestamp: when, ReceivedAt: when, Properties: []byte(properties)})
 	}
 	login := func(known, anonymous, at string) {
@@ -475,6 +475,10 @@ func TestPeople(t *testing.T) {
 	add(1, "fay", "view", "2026-10-01T10:00:00Z", `{}`)
 	add(1, "fay", "view", "2026-10-13T10:00:00Z", `{}`)
 	add(1, "fay", "signup", "2026-10-14T10:00:00Z", `{}`)
+	for i := range 1000 {
+		add(1, "gus", []string{"a", "b"}[i%2], time.Date(2026, 11, 2, 0, 0, i, 0, time.UTC).Format(time.RFC3339), `{}`)
+	}
+	add(1, "gus", "c", "2026-11-02T00:16:38Z", `{}`)
 	// Eve then uses Dan's browser. Both are known, so they stay two people.
 	login("eve", "dan", "2026-10-13T11:00:00Z")
 	// The same IDs in another project are other people.
@@ -515,6 +519,11 @@ func TestPeople(t *testing.T) {
 	twice := []string{"view", "view"}
 	expect(t, h, funnel("2026-10-01", "2026-10-31", `"funnelWindowInterval":2,"funnelWindowIntervalUnit":"week"`, twice...), reached(twice, 3, 1))
 	expect(t, h, funnel("2025-10-01", "2025-10-31", "", buy...), reached(buy, 0, 0, 0))
+	// Gus is busy. He does "a" and "b" in turns, and "c" at the same time as his last "a".
+	turns := []string{"a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}
+	expect(t, h, funnel("2026-11-01", "2026-11-30", week, turns...), reached(turns, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1))
+	expect(t, h, funnel("2026-11-01", "2026-11-30", week, "a", "c", "b"), reached([]string{"a", "c", "b"}, 1, 1, 1))
+	expect(t, h, funnel("2026-11-01", "2026-11-30", week, "c", "b", "b"), reached([]string{"c", "b", "b"}, 1, 1, 0))
 
 	// Weeks start on October 5 and 12. Eve and Dan signed up in the first, Fay in the second.
 	retention := `{"query":{"kind":"RetentionQuery","dateRange":{"date_from":"2026-10-07","date_to":"2026-10-20"},"retentionFilter":

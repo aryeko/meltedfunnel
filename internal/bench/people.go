@@ -116,6 +116,7 @@ func newFunnels(users [projectCount]int) []*funnel {
 	funnels := []*funnel{
 		{name: "funnel/90d", steps: signup}, {name: "funnel/7d", steps: signup, from: days - 7},
 		{name: "funnel_twice/90d", steps: twice}, {name: "funnel_twice/7d", steps: twice, from: days - 7},
+		{name: "funnel_again/90d", steps: []int{0, 1, 0, 1, 0}},
 		{name: "funnel_5/90d", steps: common[:5]}, {name: "funnel_10/90d", steps: common},
 	}
 	for _, f := range funnels {
