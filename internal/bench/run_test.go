@@ -91,6 +91,32 @@ func TestCountsRepeatedEventsOnce(t *testing.T) {
 	}
 }
 
+// A request and its copy can store different events when some of them fail.
+func TestCountsPartlyRepeatedEventsOnce(t *testing.T) {
+	const every = 4 // request 4 copies request 2
+	for _, tt := range []struct {
+		name          string
+		request, copy []string
+		want          int
+	}{
+		{"different events", []string{"a", "b"}, []string{"b", "c"}, 3},
+		{"the same events", []string{"a", "b"}, []string{"b", "a"}, 2},
+		{"then all", []string{"a", "b"}, []string{"a", "b", "c", "d"}, 4},
+		{"all, then some", []string{"a", "b", "c", "d"}, []string{"b"}, 4},
+	} {
+		samples := make([]sample, 5)
+		for i, uuids := range map[int][]string{2: tt.request, 4: tt.copy} {
+			samples[i].ok = len(uuids)
+			if len(uuids) < 4 {
+				samples[i].partial = uuids
+			}
+		}
+		if s := judge(samples, 4, every, time.Minute); s.Acknowledged != tt.want {
+			t.Errorf("%s: %d acknowledged, want %d", tt.name, s.Acknowledged, tt.want)
+		}
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	var samples []time.Duration
 	for i := 100; i > 0; i-- {
