@@ -24,7 +24,8 @@ To find out what limits the server, `POOL_SIZE` (16) sets its database connectio
 shows what waiting for the disk costs. It can lose acknowledged events in a crash, so it
 is not a setting to keep. `WRITERS` (4) and `MAX_BATCH` (1000) set how many batches are
 written at once and the most events in one. `BATCH_WAIT` (`0s`, no added wait) is how long
-the first event of a batch may wait for others, such as `10ms`. `report.json` records all five.
+the first event of a batch may wait for others, such as `10ms`. `MAX_QUERIES` (4) is how many
+queries run at once, so that they leave CPU for storing events. `report.json` records all six.
 
 A wait also lowers what the client can send: 256 connections that each wait 10 ms are at
 most 25,600 requests a second. Raise `CONNECTIONS` to see past that.

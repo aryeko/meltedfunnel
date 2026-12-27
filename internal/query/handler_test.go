@@ -70,7 +70,7 @@ func setup(t *testing.T) (http.Handler, *pgx.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := query.NewHandler(ctx, store)
+	handler, err := query.NewHandler(ctx, store, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +257,54 @@ func TestTimeoutStopsTheQueryInPostgres(t *testing.T) {
 		}
 		if running > 0 && time.Since(start) > 5*time.Second {
 			t.Fatalf("%d queries still running in Postgres", running)
+		}
+	}
+}
+
+// The handler under test runs one query at a time.
+func TestQueriesWaitForEachOther(t *testing.T) {
+	handler, db := setup(t)
+	ctx := t.Context()
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if _, err := tx.Exec(ctx, "LOCK TABLE daily_counts"); err != nil {
+		t.Fatal(err)
+	}
+	codes := make(chan int, 2)
+	for range 2 {
+		go func() {
+			codes <- post(ctx, handler, "1", "Bearer key_1", trends("2026-10-05", "2026-10-08", views)).Code
+		}()
+	}
+	waiting := func() (n int) {
+		if _, err := tx.Exec(ctx, "SELECT pg_stat_clear_snapshot()"); err != nil {
+			t.Fatal(err)
+		}
+		err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for deadline := time.Now().Add(5 * time.Second); waiting() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no query reached Postgres")
+		}
+	}
+	time.Sleep(200 * time.Millisecond) // time for the second one to arrive, if it could
+	if n := waiting(); n != 1 {
+		t.Errorf("%d queries run at once, want 1", n)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if code := <-codes; code != http.StatusOK {
+			t.Errorf("status %d, want 200", code)
 		}
 	}
 }

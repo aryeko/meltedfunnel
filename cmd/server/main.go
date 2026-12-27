@@ -44,6 +44,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	maxQueries, err := positive("MAX_QUERIES", "4")
+	if err != nil {
+		return err
+	}
 	wait, err := time.ParseDuration(env("BATCH_WAIT", "0s"))
 	if err != nil || wait < 0 {
 		return errors.New("BATCH_WAIT must be a duration such as 10ms, or 0s")
@@ -68,7 +72,7 @@ func run() error {
 		return fmt.Errorf("load projects: %w", err)
 	}
 
-	queryHandler, err := query.NewHandler(ctx, store)
+	queryHandler, err := query.NewHandler(ctx, store, maxQueries)
 	if err != nil {
 		return fmt.Errorf("load projects: %w", err)
 	}

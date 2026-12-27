@@ -202,7 +202,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queries, err := query.NewHandler(ctx, store)
+	queries, err := query.NewHandler(ctx, store, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
