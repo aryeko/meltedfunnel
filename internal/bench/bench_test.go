@@ -8,6 +8,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/aryeko/meltedfunnel/internal/bench"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
@@ -34,6 +37,57 @@ func TestSameSeedGivesTheSameEvents(t *testing.T) {
 	}
 	if digest(2, 50_000) == want {
 		t.Error("another seed gave the same events")
+	}
+}
+
+// A session that looked at the database before the load keeps VACUUM from finishing its job.
+func TestLoadWaitsForOldSnapshots(t *testing.T) {
+	ctx := t.Context()
+	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := make(chan error, 1)
+	go func() {
+		_, err := bench.Load(ctx, url, clickHouseURL, 1, 20_000, false, func(int) {})
+		loaded <- err
+	}()
+	monitor, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer monitor.Close(ctx)
+	for vacuums := 0; vacuums == 0; time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-loaded:
+			t.Fatalf("the load ended while an old snapshot was open: %v", err)
+		default:
+		}
+		// No partitions are found until the load has created the schema.
+		if err := monitor.QueryRow(ctx, `SELECT coalesce(min(vacuum_count), 0) FROM pg_stat_user_tables
+			WHERE relid IN (SELECT relid FROM pg_partition_tree(to_regclass('events')) WHERE isleaf)`).Scan(&vacuums); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := conn.Exec(ctx, "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-loaded; err != nil {
+		t.Fatal(err)
+	}
+	var pages, marked int
+	if err := monitor.QueryRow(ctx, `SELECT sum(relpages), sum(relallvisible) FROM pg_class
+		WHERE relkind = 'r' AND relname LIKE 'events\_%'`).Scan(&pages, &marked); err != nil {
+		t.Fatal(err)
+	}
+	if pages == 0 || marked*100 < pages*99 {
+		t.Errorf("%d of %d pages are visible to everyone", marked, pages)
 	}
 }
 

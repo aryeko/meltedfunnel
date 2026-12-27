@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -99,8 +100,7 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 	if err != nil {
 		return nil, fmt.Errorf("load events: %w", err)
 	}
-	// Every run then starts from the same state: visibility and statistics are set.
-	if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events"); err != nil {
+	if err := vacuum(ctx, conn); err != nil {
 		return nil, fmt.Errorf("vacuum: %w", err)
 	}
 
@@ -149,6 +149,37 @@ func describe(ctx context.Context, conn *pgx.Conn, g *Generator, a *answers, see
 	}
 	d.Checks, err = a.checks(ids, keys)
 	return d, err
+}
+
+// vacuum makes every run start from the same state: visibility and statistics are set.
+//
+// VACUUM marks no page as visible to everyone while another session has a snapshot from
+// before the load. A monitoring query that waited for the load to end is enough. Postgres
+// then avoids answering from an index alone, and queries look far slower than they are.
+// So this repeats until nearly all pages are marked. A few empty ones may never be.
+func vacuum(ctx context.Context, conn *pgx.Conn) error {
+	var pages, unmarked int64
+	for attempt := range 10 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+		if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events"); err != nil {
+			return err
+		}
+		err := conn.QueryRow(ctx, `SELECT coalesce(sum(relpages), 0)::bigint, coalesce(sum(relpages - relallvisible), 0)::bigint FROM pg_class
+			WHERE relkind = 'r' AND oid IN (SELECT relid FROM pg_partition_tree('events'))`).Scan(&pages, &unmarked)
+		if err != nil {
+			return err
+		}
+		if unmarked*100 <= pages {
+			return nil
+		}
+	}
+	return fmt.Errorf("%d of %d pages are still not visible to everyone, so another session has an old snapshot", unmarked, pages)
 }
 
 func projectToken(project int) string { return fmt.Sprintf("bench_token_%d", project+1) }

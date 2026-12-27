@@ -174,7 +174,7 @@ stay plain JSON text: a `JSON` column was only planned if browsers missed 1 s.
 
 [reports/](reports/) has the `report.json` of every run, named by start time in UTC, and the control's
 browser times. Step 3's code is the tag `step-3`. Step 4 ran at commit `3da271e`, tagged
-`step-4-bench`.
+`step-4-bench`. Later changes to the loader only affect its `VACUUM`, which ClickHouse's queries do not depend on.
 
 | Runs | Reports |
 |---|---|

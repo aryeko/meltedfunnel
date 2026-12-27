@@ -11,7 +11,7 @@ events affordable. At most four queries run at once; the others wait.
 
 **Result, at 10M events:** with 16 clients running queries, ingest now holds **12,800 events
 per second**. Before it stored 576. The slowest of the four queries went from about 300 ms to
-15 ms.
+15 ms. At 100M events, three of the four took 1.9 to 8.7 s before; now all take under 0.2 s.
 
 **The price:** without queries, ingest holds **25,600 events per second instead of 51,200**,
 and one of three runs just missed even that.
@@ -61,6 +61,45 @@ skipped.
 
 **Only `country` is counted in advance.** A breakdown by any other property still reads the
 events.
+
+### At 100M events
+
+The table is now 30 GB, and Postgres has 8 GB of memory. One client, one run per version.
+
+| Query | Before, warm median | Final, warm median | Before, empty caches | Final, empty caches |
+|---|---|---|---|---|
+| Events per day | **1.9 s, fails** | 0.4 ms | 14 s | 6 ms |
+| Active users per week | **2.0 s, fails** | 149 ms | 33 s | 768 ms |
+| Top countries | **8.7 s, fails** | 0.4 ms | 11 s | 7 ms |
+| One user's latest events | 385 ms | 0.5 ms | 27 s | 20 ms |
+
+Medians come from 100 runs, except the three that fail: those have 15 to 64. Empty caches
+are one sample per query.
+
+```bash
+git checkout step-3-bench-final
+make bench RUN=queries EVENTS=100000000 INDEXES=timeline REPEATS=1 REPLACE=1
+git checkout step-3-bench-before # check the VACUUM, see below
+make bench RUN=queries EVENTS=100000000 INDEXES= REPEATS=1 REPLACE=1
+```
+
+**The first "before" run was wrong and is not used.** After that load, `VACUUM` had not marked
+a single page as visible to everyone. Postgres then could not answer from an index alone and
+scanned the whole table: events per day took 9.0 s and weekly users 19.4 s. The numbers above
+are from the same loaded table after a second `VACUUM`. The likely cause is a monitoring query
+that waited for the load and still held an old snapshot. To check a load, `relallvisible`
+should be close to `relpages` in `pg_class`. The [first run's reports](100m/first-run/) are
+kept.
+
+**A breakdown without totals is still slow.** Top browsers of one event, for the busiest
+project, counts 9M events. It is not an API query here, but [plain SQL](100m/browsers.sql):
+
+| | 100M events, 7 runs |
+|---|---|
+| Before | [8.7 to 10.9 s](100m/browsers-before.txt) |
+| Final | [7.2 to 7.7 s](100m/browsers-final.txt) |
+
+Both read the whole table, because the browser is inside `properties`.
 
 ## Writes
 
@@ -160,8 +199,8 @@ Made before the runs, shortened here. The [design](design.md#predictions) quotes
 | Which query gains most and least? | Events per day; the user timeline | Top countries; the user timeline | Top countries (about 790 times), then events per day (about 400). The user timeline gains nothing |
 | Do partitions change the 90-day queries? | Faster | The same or slightly slower | The same; weekly users 15 ms instead of 12 |
 | Does 12,800/s hold with the user index and partitions? | Yes, a small index to update | Yes | Yes, up to 25,600/s |
+| Without rollups, which queries take over 1 s at 100M events? | Top countries first | All four, top countries slowest | All but the user timeline. Top countries is slowest |
 
-A sixth prediction, on 100M events, is in the design. Its result is not in this write-up yet.
 
 ## Checks
 
