@@ -11,8 +11,395 @@
   "schemaVersion": 41,
   "panels": [
     {
+      "id": 30,
+      "type": "stat",
+      "title": "Stored per second",
+      "description": "Events answered with ok. The latest value in the time range. Published numbers come from report.json.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "–",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(mf_capture_events_total{result=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "Stored per second"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
+      "id": 31,
+      "type": "stat",
+      "title": "Refused per second",
+      "description": "Events answered with anything but ok.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "–",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#eb6263",
+                "value": 0.001
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(mf_capture_events_total{result!=\"ok\"}[$__rate_interval])) or 0 * sum(rate(mf_capture_events_total[$__rate_interval]))",
+          "legendFormat": "Refused per second"
+        }
+      ],
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "Ingest p99, limit 250 ms",
+      "description": "Red above the limit. As the benchmark sees it, waits included. The latest value in the time range. Published numbers come from report.json.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "–",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#eb6263",
+                "value": 0.25
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum(rate(mf_bench_latency_seconds{request=\"capture\"}[$__rate_interval])))",
+          "legendFormat": "Ingest p99, limit 250 ms"
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
+      "id": 33,
+      "type": "stat",
+      "title": "Query p99, limit 1 s",
+      "description": "The slowest query. Red above the limit. As the benchmark sees it, waits included. The latest value in the time range. Published numbers come from report.json.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "–",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#eb6263",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(histogram_quantile(0.99, sum by (request) (rate(mf_bench_latency_seconds{request!=\"capture\"}[$__rate_interval]))))",
+          "legendFormat": "Query p99, limit 1 s"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
+      "id": 34,
+      "type": "stat",
+      "title": "Chart lag",
+      "description": "Age of the oldest event that is not in ClickHouse yet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "–",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mf_copy_lag_seconds",
+          "legendFormat": "Chart lag"
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
+      "id": 35,
+      "type": "stat",
+      "title": "Busiest CPU",
+      "description": "Share of its own CPU cap that the busiest container uses.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "noValue": "–",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#d28e05",
+                "value": 0.8
+              },
+              {
+                "color": "#eb6263",
+                "value": 0.95
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(max by (name) (label_replace(sum by (container_name) (rate(container_cpu_usage_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9 / sum by (container_name) (container_cpu_limit), \"name\", \"$1\", \"container_name\", \"meltedfunnel-([a-z]+)-.*\")))",
+          "legendFormat": "Busiest CPU"
+        }
+      ],
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
       "type": "state-timeline",
-      "title": "Benchmarks",
+      "title": "Benchmark runs",
       "description": "Each bar is one run, from its start to its end. Hover for the times. Names come from the run folders in bench/out/results.",
       "datasource": {
         "type": "prometheus",
@@ -20,15 +407,15 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 3,
         "w": 24,
-        "h": 6
+        "h": 5
       },
       "fieldConfig": {
         "defaults": {
           "color": {
             "mode": "fixed",
-            "fixedColor": "orange"
+            "fixedColor": "#9887ef"
           },
           "custom": {
             "fillOpacity": 70,
@@ -77,11 +464,11 @@
     },
     {
       "type": "row",
-      "title": "Load",
+      "title": "Load and latency",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 8,
         "w": 24,
         "h": 1
       },
@@ -98,24 +485,77 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 7,
-        "w": 12,
+        "y": 9,
+        "w": 8,
         "h": 8
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "cps",
+          "unit": "short",
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ok"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "target"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -130,29 +570,29 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (result) (rate(mf_capture_events_total[$__rate_interval]))",
-          "legendFormat": "{{result}}"
+          "expr": "mf_bench_target_events_per_second",
+          "legendFormat": "target"
         },
         {
           "refId": "B",
-          "expr": "mf_bench_target_events_per_second",
-          "legendFormat": "target"
+          "expr": "sum by (result) (rate(mf_capture_events_total[$__rate_interval]))",
+          "legendFormat": "{{result}}"
         }
       ],
       "id": 2
     },
     {
       "type": "timeseries",
-      "title": "Requests",
-      "description": "Requests per second by status, and requests being answered now.",
+      "title": "Requests per second",
+      "description": "Requests that the server answered, by route and status.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
-        "y": 7,
-        "w": 12,
+        "x": 8,
+        "y": 9,
+        "w": 8,
         "h": 8
       },
       "fieldConfig": {
@@ -161,14 +601,79 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "capture 200"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query 200"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ 4..$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ 5..$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6263"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -185,40 +690,90 @@
           "refId": "A",
           "expr": "sum by (route, code) (histogram_count(rate(mf_http_request_duration_seconds[$__rate_interval])))",
           "legendFormat": "{{route}} {{code}}"
-        },
-        {
-          "refId": "B",
-          "expr": "mf_http_requests_in_flight",
-          "legendFormat": "in flight"
         }
       ],
       "id": 3
     },
     {
-      "type": "row",
-      "title": "Latency",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 15,
-        "w": 24,
-        "h": 1
+      "type": "timeseries",
+      "title": "Requests in flight",
+      "description": "Requests that the server is answering now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "panels": [],
-      "id": 4
+      "gridPos": {
+        "x": 16,
+        "y": 9,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "in flight"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "mf_http_requests_in_flight",
+          "legendFormat": "in flight"
+        }
+      ],
+      "id": 28
     },
     {
       "type": "timeseries",
-      "title": "Capture latency",
-      "description": "The client side comes from the benchmark and counts from when a request should have been sent, so it includes queueing.",
+      "title": "Ingest latency",
+      "description": "The client side comes from the benchmark and counts from when a request should have been sent, so it includes queueing. The dashed line is the limit: a client p99 of 250 ms.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
-        "w": 6,
+        "y": 17,
+        "w": 12,
         "h": 8
       },
       "fieldConfig": {
@@ -227,19 +782,141 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "thresholdsStyle": {
+              "mode": "dashed"
             }
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#eb6263",
+                "value": 0.25
+              }
+            ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "client p99"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "client p50"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "server p99"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "server p50"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -272,16 +949,16 @@
     },
     {
       "type": "timeseries",
-      "title": "p99 by stage",
-      "description": "Queue, acquire, insert, rollup and commit are per batch. Rollup includes waiting for rows that another writer has locked. The other stages are per request.",
+      "title": "Query p99",
+      "description": "99th percentile time to run each query and read its rows, without the wait for a connection. \"client, slowest\" is the slowest query as the benchmark sees it, waits included. The dashed line is its limit: 1 s.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 6,
-        "y": 16,
-        "w": 6,
+        "x": 12,
+        "y": 17,
+        "w": 12,
         "h": 8
       },
       "fieldConfig": {
@@ -290,19 +967,360 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "thresholdsStyle": {
+              "mode": "dashed"
             }
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#eb6263",
+                "value": 1
+              }
+            ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trend"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unique_users"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "breakdown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "timeline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "funnel"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "retention"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "client, slowest"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (query) (rate(mf_query_stage_duration_seconds{stage=\"execute\"}[$__rate_interval])))",
+          "legendFormat": "{{query}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max(histogram_quantile(0.99, sum by (request) (rate(mf_bench_latency_seconds{request!=\"capture\"}[$__rate_interval]))))",
+          "legendFormat": "client, slowest"
+        }
+      ],
+      "id": 20
+    },
+    {
+      "type": "row",
+      "title": "Storing events",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Ingest p99 by stage",
+      "description": "Queue, acquire, insert, rollup and commit are per batch. Rollup includes waiting for rows that another writer has locked. The other stages are per request.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "read"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "validate"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "queue"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acquire"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "insert"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rollup_users"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0aac23"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rollup_counts"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6263"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "commit"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -320,32 +1338,67 @@
     },
     {
       "type": "timeseries",
-      "title": "Query p99",
-      "description": "99th percentile time to run each query and read its rows, without the wait for a connection.",
+      "title": "Batches",
+      "description": "Average events in one batch, and events waiting for a writer.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 26,
         "w": 6,
         "h": 8
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "short",
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "events per batch"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "queued"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -360,25 +1413,30 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.99, sum by (query) (rate(mf_query_stage_duration_seconds{stage=\"execute\"}[$__rate_interval])))",
-          "legendFormat": "{{query}}"
+          "expr": "histogram_sum(rate(mf_ingest_batch_events[$__rate_interval])) / histogram_count(rate(mf_ingest_batch_events[$__rate_interval]))",
+          "legendFormat": "events per batch"
+        },
+        {
+          "refId": "B",
+          "expr": "mf_ingest_queue_events",
+          "legendFormat": "queued"
         }
       ],
-      "id": 20
+      "id": 27
     },
     {
       "type": "timeseries",
       "title": "Connection pool",
-      "description": "",
+      "description": "Postgres connections in use, and the most there can be.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 18,
-        "y": 16,
+        "y": 26,
         "w": 6,
-        "h": 4
+        "h": 8
       },
       "fieldConfig": {
         "defaults": {
@@ -386,14 +1444,63 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "in use"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "size"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -420,65 +1527,12 @@
       "id": 7
     },
     {
-      "type": "timeseries",
-      "title": "Batches",
-      "description": "Average events in one batch, and events waiting for a writer.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 14,
-        "w": 6,
-        "h": 4
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "none"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "histogram_sum(rate(mf_ingest_batch_events[$__rate_interval])) / histogram_count(rate(mf_ingest_batch_events[$__rate_interval]))",
-          "legendFormat": "events per batch"
-        },
-        {
-          "refId": "B",
-          "expr": "mf_ingest_queue_events",
-          "legendFormat": "queued"
-        }
-      ],
-      "id": 21
-    },
-    {
       "type": "row",
       "title": "Postgres",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 34,
         "w": 24,
         "h": 1
       },
@@ -495,7 +1549,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 35,
         "w": 12,
         "h": 8
       },
@@ -505,19 +1559,88 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 30,
+            "fillOpacity": 45,
             "showPoints": "never",
             "stacking": {
               "mode": "normal"
             }
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "running"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IO: WalSync"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LWLock: WALWrite"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Client: ClientRead"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -535,32 +1658,109 @@
     },
     {
       "type": "timeseries",
-      "title": "Commits",
-      "description": "",
+      "title": "Time per statement",
+      "description": "Seconds of execution per second, summed over sessions. Statements under 1 ms per second are left out.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 25,
-        "w": 6,
+        "y": 35,
+        "w": 12,
         "h": 8
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "cps",
+          "unit": "s",
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
         "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(8, rate(pg_statement_seconds_total[$__rate_interval]) > 0.001)",
+          "legendFormat": "{{query}}"
+        }
+      ],
+      "id": 13
+    },
+    {
+      "type": "timeseries",
+      "title": "Commits",
+      "description": "Transactions committed per second.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 6,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "commits"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -590,10 +1790,10 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 18,
-        "y": 25,
+        "x": 6,
+        "y": 43,
         "w": 6,
-        "h": 8
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -601,14 +1801,34 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "written"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -638,10 +1858,10 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 33,
-        "w": 8,
-        "h": 8
+        "x": 12,
+        "y": 43,
+        "w": 6,
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -649,14 +1869,49 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from cache"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from outside shared buffers"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -684,65 +1939,17 @@
     },
     {
       "type": "timeseries",
-      "title": "Time per statement",
-      "description": "Seconds of execution per second, summed over sessions.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 33,
-        "w": 8,
-        "h": 8
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "min": 0,
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "none"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "topk(8, rate(pg_statement_seconds_total[$__rate_interval]))",
-          "legendFormat": "{{query}}"
-        }
-      ],
-      "id": 13
-    },
-    {
-      "type": "timeseries",
       "title": "Events table size",
-      "description": "",
+      "description": "The events that Postgres still holds, with their indexes.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 33,
-        "w": 8,
-        "h": 8
+        "x": 18,
+        "y": 43,
+        "w": 6,
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -750,14 +1957,34 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "size"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -784,7 +2011,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 50,
         "w": 24,
         "h": 1
       },
@@ -801,9 +2028,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 51,
         "w": 6,
-        "h": 8
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -811,14 +2038,49 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lag"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delay p99"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -854,9 +2116,9 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 42,
+        "y": 51,
         "w": 6,
-        "h": 8
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -864,14 +2126,63 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "copied"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stored"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -907,9 +2218,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 42,
+        "y": 51,
         "w": 6,
-        "h": 8
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -917,14 +2228,49 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "parts"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "running merges"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -960,9 +2306,9 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 42,
+        "y": 51,
         "w": 6,
-        "h": 8
+        "h": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -970,14 +2316,34 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rows"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -1004,7 +2370,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 58,
         "w": 24,
         "h": 1
       },
@@ -1021,7 +2387,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 59,
         "w": 12,
         "h": 8
       },
@@ -1032,19 +2398,134 @@
           "max": 1,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "clickhouse"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "server"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bench"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "collector"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6e7079"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "prometheus"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "grafana"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b0b0ba"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1054,7 +2535,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(sum by (container_name) (rate(container_cpu_usage_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9 / sum by (container_name) (container_cpu_limit), \"name\", \"$1\", \"container_name\", \"meltedfunnel-(.*)-1\")",
+          "expr": "max by (name) (label_replace(sum by (container_name) (rate(container_cpu_usage_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9 / sum by (container_name) (container_cpu_limit), \"name\", \"$1\", \"container_name\", \"meltedfunnel-([a-z]+)-.*\"))",
           "legendFormat": "{{name}}"
         }
       ],
@@ -1071,7 +2552,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 51,
+        "y": 59,
         "w": 12,
         "h": 8
       },
@@ -1081,19 +2562,134 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "clickhouse"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "server"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bench"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "collector"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6e7079"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "prometheus"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "grafana"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b0b0ba"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1103,7 +2699,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(sum by (container_name) (rate(container_cpu_throttling_data_throttled_time_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9, \"name\", \"$1\", \"container_name\", \"meltedfunnel-(.*)-1\")",
+          "expr": "max by (name) (label_replace(sum by (container_name) (rate(container_cpu_throttling_data_throttled_time_nanoseconds_total{container_name=~\"meltedfunnel-.*\"}[20s])) / 1e9, \"name\", \"$1\", \"container_name\", \"meltedfunnel-([a-z]+)-.*\"))",
           "legendFormat": "{{name}}"
         }
       ],
@@ -1113,14 +2709,14 @@
     {
       "type": "timeseries",
       "title": "Memory",
-      "description": "",
+      "description": "Memory in use by each container, with the file cache.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 59,
+        "y": 67,
         "w": 12,
         "h": 8
       },
@@ -1130,19 +2726,134 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "clickhouse"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "server"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bench"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "collector"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6e7079"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "prometheus"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "grafana"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b0b0ba"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1152,7 +2863,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(container_memory_usage_total_bytes{container_name=~\"meltedfunnel-.*\"}, \"name\", \"$1\", \"container_name\", \"meltedfunnel-(.*)-1\")",
+          "expr": "max by (name) (label_replace(container_memory_usage_total_bytes{container_name=~\"meltedfunnel-.*\"}, \"name\", \"$1\", \"container_name\", \"meltedfunnel-([a-z]+)-.*\"))",
           "legendFormat": "{{name}}"
         }
       ],
@@ -1162,14 +2873,14 @@
     {
       "type": "timeseries",
       "title": "Disk",
-      "description": "",
+      "description": "Bytes read (dashed) and written (solid) per second, by container.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 59,
+        "y": 67,
         "w": 12,
         "h": 8
       },
@@ -1179,19 +2890,152 @@
           "min": 0,
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 0,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^postgres/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^clickhouse/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^server/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^bench/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^collector/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6e7079"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^prometheus/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e99"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^grafana/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b0b0ba"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ read$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1201,7 +3045,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(sum by (container_name, operation) (rate(container_blockio_io_service_bytes_recursive_total{container_name=~\"meltedfunnel-.*\",operation=~\"read|write\"}[20s])), \"name\", \"$1\", \"container_name\", \"meltedfunnel-(.*)-1\")",
+          "expr": "max by (name, operation) (label_replace(sum by (container_name, operation) (rate(container_blockio_io_service_bytes_recursive_total{container_name=~\"meltedfunnel-.*\",operation=~\"read|write\"}[20s])), \"name\", \"$1\", \"container_name\", \"meltedfunnel-([a-z]+)-.*\"))",
           "legendFormat": "{{name}} {{operation}}"
         }
       ],
@@ -1214,7 +3058,7 @@
       {
         "name": "Benchmark runs",
         "enable": true,
-        "iconColor": "orange",
+        "iconColor": "rgba(152, 135, 239, 0.45)",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -1234,7 +3078,7 @@
       {
         "name": "Benchmark stages",
         "enable": false,
-        "iconColor": "blue",
+        "iconColor": "rgba(142, 142, 153, 0.6)",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus"

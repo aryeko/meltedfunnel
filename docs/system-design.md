@@ -262,14 +262,17 @@ flowchart TB
 
 ### The dashboard
 
-One dashboard, with four rows stacked on a shared time axis:
+One dashboard on a shared time axis. The top shows the latest values, with ingest and query p99 in red when they pass the limits of 250 ms and 1 s, and a bar for each run. The rows below follow an event through the system:
 
 | Row | Shows | Question it answers |
 | --- | --- | --- |
-| Load | Target and achieved rate, results that are not `ok` | When did it stop keeping up? |
-| Latency | p50 and p99 seen by the benchmark, and server time split into validation, waiting for a connection, and SQL | Where does the time go? |
-| Postgres | Commits, what sessions wait on, WAL, reads from cache and disk, time per query | What is the database busy with? |
+| Load and latency | Target and achieved rate, requests, and the latency that the benchmark and the server see | When did it stop keeping up? |
+| Storing events | Ingest time split into stages, batches, and the connection pool | Where does the time go? |
+| Postgres | What sessions wait on, time per statement, commits, WAL, reads from cache and disk, table size | What is the database busy with? |
+| ClickHouse | How far charts lag, events copied, parts and merges, rows read | Does the copy keep up, and what do queries cost? |
 | Machine | CPU, CPU throttling, memory and disk for each container | Which resource ran out, and whose? |
+
+A color means the same thing in every panel of a kind: each container and each query keeps its own. Runs are shaded in violet on every chart.
 
 ### Tools
 
