@@ -1,0 +1,84 @@
+{
+  "id": "20261227-013938-ingest-batch1",
+  "kind": "ingest-batch1",
+  "started": "2026-12-27T01:39:38.722823252Z",
+  "ended": "2026-12-27T01:40:39.911945044Z",
+  "commit": "31ccdbc36a98",
+  "host": "Apple M5 Max, 36 GB, macOS 27.3; Docker 29.10.2, 18 CPUs, 20962922496 bytes",
+  "client": "in Docker, on the same machine",
+  "monitoring": true,
+  "seed": 1,
+  "dataset_events": 10000000,
+  "digest": "19f099476e60e7c10ce24262a5f79002b4832547bb1850b9e39a7a26bc18ca9c",
+  "postgres": "PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "postgres_settings": {
+    "DateStyle": "ISO, MDY",
+    "TimeZone": "Etc/UTC",
+    "autovacuum_worker_slots": "16",
+    "default_text_search_config": "pg_catalog.english",
+    "dynamic_shared_memory_type": "posix",
+    "lc_messages": "en_US.utf8",
+    "lc_monetary": "en_US.utf8",
+    "lc_numeric": "en_US.utf8",
+    "lc_time": "en_US.utf8",
+    "listen_addresses": "*",
+    "log_timezone": "Etc/UTC",
+    "max_connections": "100",
+    "max_wal_size": "1GB",
+    "min_wal_size": "80MB",
+    "shared_buffers": "128MB",
+    "shared_preload_libraries": "pg_stat_statements",
+    "track_io_timing": "on",
+    "track_wal_io_timing": "on"
+  },
+  "indexes": [
+    {
+      "name": "candidate_trend",
+      "definition": "CREATE INDEX candidate_trend ON public.events USING btree (project_id, event, \"timestamp\")",
+      "bytes": 918724608
+    },
+    {
+      "name": "candidate_unique_users_sorted",
+      "definition": "CREATE INDEX candidate_unique_users_sorted ON public.events USING btree (project_id, date_trunc('week'::text, \"timestamp\", 'UTC'::text), distinct_id, \"timestamp\")",
+      "bytes": 760250368
+    }
+  ],
+  "network": {
+    "samples": 500,
+    "p50_ms": 0.054,
+    "p99_ms": 0.142,
+    "max_ms": 0.64
+  },
+  "connections": 256,
+  "batch": 1,
+  "ingest": [
+    {
+      "name": "12800",
+      "started": "2026-12-27T01:39:39.500296752Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.916666666666,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 0.306,
+        "p99_ms": 1.202,
+        "max_ms": 46.373
+      },
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.028,
+        "max_ms": 10.79
+      },
+      "generator_cpus": 1.657664825770276,
+      "failed": [],
+      "invalid": false
+    }
+  ],
+  "held_events_per_second": 12800,
+  "acknowledged": 768000,
+  "stored": 768000
+}

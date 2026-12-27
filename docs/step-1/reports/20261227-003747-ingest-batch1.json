@@ -1,0 +1,142 @@
+{
+  "id": "20261227-003747-ingest-batch1",
+  "kind": "ingest-batch1",
+  "started": "2026-12-27T00:37:47.233007923Z",
+  "ended": "2026-12-27T00:40:49.687964841Z",
+  "commit": "31ccdbc36a98",
+  "host": "Apple M5 Max, 36 GB, macOS 27.3; Docker 29.10.2, 18 CPUs, 20962922496 bytes",
+  "client": "in Docker, on the same machine",
+  "monitoring": true,
+  "seed": 1,
+  "dataset_events": 1000000,
+  "digest": "09e96d1a51f594ec6127eb3996aa4d10ce2fad11660d4da86fbf361ebaa31e80",
+  "postgres": "PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "postgres_settings": {
+    "DateStyle": "ISO, MDY",
+    "TimeZone": "Etc/UTC",
+    "autovacuum_worker_slots": "16",
+    "default_text_search_config": "pg_catalog.english",
+    "dynamic_shared_memory_type": "posix",
+    "lc_messages": "en_US.utf8",
+    "lc_monetary": "en_US.utf8",
+    "lc_numeric": "en_US.utf8",
+    "lc_time": "en_US.utf8",
+    "listen_addresses": "*",
+    "log_timezone": "Etc/UTC",
+    "max_connections": "100",
+    "max_wal_size": "1GB",
+    "min_wal_size": "80MB",
+    "shared_buffers": "128MB",
+    "shared_preload_libraries": "pg_stat_statements",
+    "track_io_timing": "on",
+    "track_wal_io_timing": "on"
+  },
+  "indexes": [
+    {
+      "name": "candidate_timeline",
+      "definition": "CREATE INDEX candidate_timeline ON public.events USING btree (project_id, distinct_id, \"timestamp\", uuid)",
+      "bytes": 92143616
+    },
+    {
+      "name": "candidate_trend",
+      "definition": "CREATE INDEX candidate_trend ON public.events USING btree (project_id, event, \"timestamp\")",
+      "bytes": 90865664
+    },
+    {
+      "name": "candidate_unique_users_sorted",
+      "definition": "CREATE INDEX candidate_unique_users_sorted ON public.events USING btree (project_id, date_trunc('week'::text, \"timestamp\", 'UTC'::text), distinct_id, \"timestamp\")",
+      "bytes": 71065600
+    }
+  ],
+  "network": {
+    "samples": 500,
+    "p50_ms": 0.053,
+    "p99_ms": 0.187,
+    "max_ms": 0.635
+  },
+  "connections": 256,
+  "batch": 1,
+  "ingest": [
+    {
+      "name": "6400",
+      "started": "2026-12-27T00:37:48.25168259Z",
+      "seconds": 60,
+      "target_events_per_second": 6400,
+      "ok_events_per_second": 6399.983333333334,
+      "events": 384000,
+      "ok": 384000,
+      "unsent": 0,
+      "latency": {
+        "samples": 384000,
+        "p50_ms": 0.224,
+        "p99_ms": 0.758,
+        "max_ms": 44.373
+      },
+      "generator_lag": {
+        "samples": 384000,
+        "p50_ms": 0,
+        "p99_ms": 0.013,
+        "max_ms": 1.875
+      },
+      "generator_cpus": 1.5169666224928118,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "12800",
+      "started": "2026-12-27T00:38:48.446923715Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.933333333332,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 0.306,
+        "p99_ms": 10.644,
+        "max_ms": 145.106
+      },
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.03,
+        "max_ms": 4.102
+      },
+      "generator_cpus": 1.651586336365226,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "25600",
+      "started": "2026-12-27T00:39:48.819495507Z",
+      "seconds": 60,
+      "target_events_per_second": 25600,
+      "ok_events_per_second": 25508.316666666666,
+      "events": 1536000,
+      "ok": 1530755,
+      "unsent": 5245,
+      "latency": {
+        "samples": 1536000,
+        "p50_ms": 0.578,
+        "p99_ms": 219.251,
+        "max_ms": 304.159
+      },
+      "generator_lag": {
+        "samples": 1536000,
+        "p50_ms": 0,
+        "p99_ms": 0.083,
+        "max_ms": 2.738
+      },
+      "generator_cpus": 1.930289741994933,
+      "failed": [
+        "not ok"
+      ],
+      "invalid": false
+    }
+  ],
+  "held_events_per_second": 12800,
+  "limit_found": true,
+  "acknowledged": 2682755,
+  "stored": 2682755
+}

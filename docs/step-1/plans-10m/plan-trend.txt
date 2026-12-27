@@ -1,0 +1,20 @@
+GroupAggregate  (cost=162880.01..180496.41 rows=880820 width=16) (actual time=198.253..250.005 rows=90.00 loops=1)
+  Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+  Buffers: shared hit=3 read=9753, temp read=1318 written=1323
+  I/O Timings: shared read=21.434, temp read=0.590 write=3.267
+  ->  Sort  (cost=162880.01..165082.06 rows=880820 width=8) (actual time=197.646..226.432 rows=895933.00 loops=1)
+        Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+        Sort Method: external merge  Disk: 10544kB
+        Buffers: shared hit=3 read=9753, temp read=1318 written=1323
+        I/O Timings: shared read=21.434, temp read=0.590 write=3.267
+        ->  Index Only Scan using candidate_trend on events  (cost=0.56..63862.19 rows=880820 width=8) (actual time=0.064..162.070 rows=895933.00 loops=1)
+              Index Cond: ((project_id = '1'::bigint) AND (event = 'page_viewed'::text) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+              Heap Fetches: 0
+              Index Searches: 1
+              Buffers: shared read=9753
+              I/O Timings: shared read=21.434
+Planning:
+  Buffers: shared hit=121 read=32
+  I/O Timings: shared read=0.090
+Planning Time: 0.258 ms
+Execution Time: 250.675 ms

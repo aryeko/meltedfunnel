@@ -1,0 +1,102 @@
+{
+  "id": "20261226-215711-queries-warm",
+  "kind": "queries-warm",
+  "started": "2026-12-26T21:57:11.521124837Z",
+  "ended": "2026-12-26T22:01:44.607739255Z",
+  "commit": "280cf6e9df3e",
+  "host": "Apple M5 Max, 36 GB, macOS 27.3; Docker 29.10.2, 18 CPUs, 20962922496 bytes",
+  "client": "in Docker, on the same machine",
+  "monitoring": true,
+  "seed": 1,
+  "dataset_events": 10000000,
+  "digest": "19f099476e60e7c10ce24262a5f79002b4832547bb1850b9e39a7a26bc18ca9c",
+  "postgres": "PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "postgres_settings": {
+    "DateStyle": "ISO, MDY",
+    "TimeZone": "Etc/UTC",
+    "autovacuum_worker_slots": "16",
+    "default_text_search_config": "pg_catalog.english",
+    "dynamic_shared_memory_type": "posix",
+    "lc_messages": "en_US.utf8",
+    "lc_monetary": "en_US.utf8",
+    "lc_numeric": "en_US.utf8",
+    "lc_time": "en_US.utf8",
+    "listen_addresses": "*",
+    "log_timezone": "Etc/UTC",
+    "max_connections": "100",
+    "max_wal_size": "1GB",
+    "min_wal_size": "80MB",
+    "shared_buffers": "128MB",
+    "shared_preload_libraries": "pg_stat_statements",
+    "track_io_timing": "on",
+    "track_wal_io_timing": "on"
+  },
+  "indexes": [
+    {
+      "name": "candidate_unique_users",
+      "definition": "CREATE INDEX candidate_unique_users ON public.events USING btree (project_id, \"timestamp\") INCLUDE (distinct_id)",
+      "bytes": 827932672
+    }
+  ],
+  "network": {
+    "samples": 500,
+    "p50_ms": 0.053,
+    "p99_ms": 0.175,
+    "max_ms": 0.456
+  },
+  "connections": 256,
+  "queries": [
+    {
+      "name": "trend",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 100,
+        "p50_ms": 750.218,
+        "p99_ms": 827.7,
+        "max_ms": 875.33
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "unique_users",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 47,
+        "p50_ms": 2554.359,
+        "p99_ms": null,
+        "max_ms": 2634.577
+      },
+      "errors": [],
+      "failed": true
+    },
+    {
+      "name": "breakdown",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 100,
+        "p50_ms": 734.959,
+        "p99_ms": 751.496,
+        "max_ms": 775.302
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "timeline",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 100,
+        "p50_ms": 0.803,
+        "p99_ms": 1.075,
+        "max_ms": 1.405
+      },
+      "errors": [],
+      "failed": false
+    }
+  ]
+}

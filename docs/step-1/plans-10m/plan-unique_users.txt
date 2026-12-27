@@ -1,0 +1,14 @@
+GroupAggregate  (cost=0.56..184140.92 rows=13 width=16) (actual time=19.144..276.724 rows=13.00 loops=1)
+  Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+  Buffers: shared hit=263633 read=26744
+  I/O Timings: shared read=37.196
+  ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..170435.05 rows=2741140 width=16) (actual time=0.032..185.230 rows=2780222.00 loops=1)
+        Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+        Heap Fetches: 0
+        Index Searches: 1
+        Buffers: shared hit=263633 read=26744
+        I/O Timings: shared read=37.196
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.064 ms
+Execution Time: 276.741 ms

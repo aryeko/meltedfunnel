@@ -1,0 +1,23 @@
+Limit  (cost=126379.64..126379.89 rows=101 width=238) (actual time=150.204..150.212 rows=101.00 loops=1)
+  Buffers: shared hit=238 read=33179
+  I/O Timings: shared read=2.825
+  ->  Sort  (cost=126379.64..126486.55 rows=42762 width=238) (actual time=150.203..150.207 rows=101.00 loops=1)
+        Sort Key: "timestamp" DESC, uuid DESC
+        Sort Method: top-N heapsort  Memory: 109kB
+        Buffers: shared hit=238 read=33179
+        I/O Timings: shared read=2.825
+        ->  Bitmap Heap Scan on events  (cost=2283.87..124742.24 rows=42762 width=238) (actual time=4.652..145.232 rows=34529.00 loops=1)
+              Recheck Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-29 23:59:59+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+              Heap Blocks: exact=32985
+              Buffers: shared hit=235 read=33179
+              I/O Timings: shared read=2.825
+              ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..2273.18 rows=42762 width=0) (actual time=2.257..2.258 rows=34529.00 loops=1)
+                    Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-29 23:59:59+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+                    Index Searches: 14
+                    Buffers: shared hit=235 read=194
+                    I/O Timings: shared read=0.347
+Planning:
+  Buffers: shared hit=13 read=7
+  I/O Timings: shared read=0.014
+Planning Time: 0.118 ms
+Execution Time: 150.228 ms
