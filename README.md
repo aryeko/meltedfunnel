@@ -3,7 +3,7 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 to 3 are done. The dashboard for end users comes later.
+**Status:** steps 0 to 4 are done. The dashboard for end users comes later.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
@@ -11,12 +11,16 @@ load, fix it, repeat.
 | [1](docs/step-1/README.md) | Two indexes | 12,800 events/s | 0.3 s |
 | [2](docs/step-2/README.md) | Many events per commit; a retry is stored once | 51,200 events/s | Not measured again |
 | [3](docs/step-3/README.md) | Running totals, weekly partitions, a third index, 4 queries at once | 25,600 events/s | 15 ms |
+| [4](docs/step-4/README.md) | ClickHouse answers queries, Postgres accepts events | 25,600 events/s | 43 ms |
 
 From step 2 the load client has 8 CPUs instead of 4. Measured the same way, step 1 held
 25,600 events/s.
 
 Step 3 stores fewer events per second when nobody is querying, but holds 12,800 with 16
 clients querying, where step 2 stored 576. One of its three runs just missed 25,600.
+
+Step 4 is slower on the queries that step 3 counted in advance, but fast on any other: at 100M
+events, a breakdown by browser takes 0.4 s instead of about 7. Queries no longer slow down ingest.
 
 Each step has a git tag, such as `step-0`, and a write-up with its results.
 
@@ -48,7 +52,8 @@ curl http://localhost:8000/i/v1/analytics/events \
 
 The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/capture-v1).
 `ok` means the event was committed to Postgres. Events from all requests are committed
-together in batches.
+together in batches. A worker copies them to ClickHouse about once a second, and queries read
+from there, so a new event shows up in them a moment later.
 
 Retrying is safe: a project stores each `uuid` and `timestamp` once, and later copies are
 answered `ok` and skipped. Send the same timestamp again when you retry. A database that
@@ -92,6 +97,9 @@ curl http://localhost:8000/api/projects/1/query/ \
 
 Days and weeks are in UTC, and weeks start on Monday.
 
+Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
+to change that, or to `0` to keep everything in both.
+
 ## Watch it
 
 ```bash
@@ -99,11 +107,11 @@ docker compose --profile observability up -d --build
 ```
 
 Open [the dashboard](http://localhost:3000/d/meltedfunnel-run). It shows load,
-latency, Postgres activity and container resources on one time axis. This profile
+latency, the activity of both databases and container resources on one time axis. This profile
 mounts the Docker socket, so use it only on your own machine.
 
-For benchmarks, give Docker about 20 GB of memory: Postgres alone
-may use 8 GB.
+For benchmarks, give Docker about 26 GB of memory: Postgres and ClickHouse may
+use 8 GB each.
 
 ## Load benchmark data
 
@@ -115,8 +123,10 @@ This fills the events table with generated data: 20 projects over 90 days, where
 projects, users and event names have most of the events. The same `SEED` and `EVENTS`
 always give the same events.
 
-It then runs 260 queries over HTTP and compares each answer with one worked out while
-generating, without SQL. `make verify` repeats that check.
+It then waits until ClickHouse has them all, checks that both databases hold the same
+events, and runs 340 queries over HTTP and compares each answer with one worked out while
+generating, without SQL. `make verify` repeats these checks,
+but a later `make up` lets Postgres drop these old events, unless you set `KEEP_WEEKS=0`.
 
 If the table already has events, `make load` stops. Add `REPLACE=1` to delete them
 all first.
@@ -126,12 +136,12 @@ To measure the system, see [bench/README.md](bench/README.md).
 ## Develop it
 
 You need Go 1.27 or later. `make test` runs the tests against the Postgres
-container, each in its own temporary database. `make check` checks formatting and
+and ClickHouse containers, each in its own temporary databases. `make check` checks formatting and
 runs vet.
 
 ## Design documents
 
 - [Product requirements](docs/prd.md): what is being built, for whom, and what counts as done.
 - [System design](docs/system-design.md): the overall architecture, and step 0 in detail.
-- Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md) and
-  [3](docs/step-3/design.md). Step 0 has none of its own.
+- Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md),
+  [3](docs/step-3/design.md) and [4](docs/step-4/design.md). Step 0 has none of its own.

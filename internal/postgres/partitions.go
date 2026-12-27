@@ -35,7 +35,7 @@ func (p *partitions) ensure(ctx context.Context, conn *pgx.Conn, events []*Event
 	now := time.Now()
 	p.mu.Lock()
 	for _, e := range events {
-		week := weekOf(e.Timestamp)
+		week := WeekOf(e.Timestamp)
 		if hasPartition(week, now) && !p.known[week] && !slices.Contains(missing, week) {
 			missing = append(missing, week)
 		}
@@ -55,7 +55,7 @@ func (p *partitions) ensure(ctx context.Context, conn *pgx.Conn, events []*Event
 
 // CreateWeeks creates a partition for every week that from <= timestamp < to touches.
 func CreateWeeks(ctx context.Context, tx pgx.Tx, from, to time.Time) error {
-	for week := weekOf(from); week.Before(to); week = week.AddDate(0, 0, 7) {
+	for week := WeekOf(from); week.Before(to); week = week.AddDate(0, 0, 7) {
 		if err := createWeek(ctx, tx, week); err != nil {
 			return err
 		}
@@ -63,16 +63,18 @@ func CreateWeeks(ctx context.Context, tx pgx.Tx, from, to time.Time) error {
 	return nil
 }
 
-// createWeek creates the partition of one week, unless it exists. Events of that week that
+// createWeek creates the partition of one week, unless it exists or was dropped because it
+// is old. Events of a dropped week stay in events_default. Events of that week that
 // came too early are in events_default. They move, because Postgres refuses a partition
 // while the default one holds its rows.
 func createWeek(ctx context.Context, tx pgx.Tx, week time.Time) error {
 	if err := lockSchema(ctx, tx); err != nil {
 		return err
 	}
-	name := "events_" + week.Format("2006_01_02")
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists); err != nil || exists {
+	name := partitionName(week)
+	var done bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL OR $2::date < dropped_before FROM copy_state`,
+		name, week).Scan(&done); err != nil || done {
 		return err
 	}
 	// CREATE TABLE ... PARTITION OF would wait for every running query on events, and
@@ -92,41 +94,7 @@ func createWeek(ctx context.Context, tx pgx.Tx, week time.Time) error {
 	return nil
 }
 
-// partitionEvents moves the events of a database from before step 3 into partitions. It
-// copies them, so it takes a while and needs as much free disk as they use.
-func partitionEvents(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `
-		ALTER TABLE events RENAME TO events_unpartitioned;
-		DROP INDEX IF EXISTS events_trend, events_unique_users, events_project_uuid`)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, schema); err != nil {
-		return err
-	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT date_trunc('week', timestamp, 'UTC') FROM events_unpartitioned`)
-	if err != nil {
-		return err
-	}
-	weeks, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	for _, week := range weeks {
-		if !hasPartition(week, now) {
-			continue
-		}
-		if err := createWeek(ctx, tx, week.UTC()); err != nil {
-			return err
-		}
-	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
-		SELECT project_id, timestamp, received_at, uuid, event, distinct_id, properties FROM events_unpartitioned;
-		DROP TABLE events_unpartitioned`)
-	return err
-}
+func partitionName(week time.Time) string { return "events_" + week.Format("2006_01_02") }
 
-// weekOf returns the Monday, in UTC, of the week that a time is in.
-func weekOf(t time.Time) time.Time { return monday(t.UTC().Truncate(24 * time.Hour)) }
+// WeekOf returns the Monday, in UTC, of the week that a time is in.
+func WeekOf(t time.Time) time.Time { return monday(t.UTC().Truncate(24 * time.Hour)) }

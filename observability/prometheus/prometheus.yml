@@ -18,5 +18,14 @@ scrape_configs:
     scrape_interval: 1s
     scrape_timeout: 1s
     static_configs: [{ targets: ["collector:9465"] }]
+  - job_name: clickhouse
+    scrape_interval: 1s
+    scrape_timeout: 1s
+    static_configs: [{ targets: ["clickhouse:9363"] }]
+    # It has over a thousand metrics. Keep those that the dashboard shows.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: ClickHouseMetrics_(PartsActive|Merge|Query)|ClickHouseProfileEvents_(SelectedRows|SelectedBytes|InsertedRows|MergedRows)
+        action: keep
   - job_name: containers
     static_configs: [{ targets: ["collector:9466"] }]

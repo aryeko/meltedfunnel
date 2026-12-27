@@ -1,0 +1,4 @@
+# Run B, the control: gives Postgres the CPUs and memory that step 4 splits over two databases.
+# COMPOSE_FILE=compose.yaml:<path to this file> bench/run.sh ...
+services:
+  postgres: { cpus: 8, mem_limit: 16g }

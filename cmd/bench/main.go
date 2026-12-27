@@ -20,9 +20,9 @@ import (
 )
 
 const usage = `usage:
-  bench load -events <count> [-seed <n>] [-indexes <names>] [-replace]
-                                                       fill the events table
-  bench verify                                         check the server's answers
+  bench load -events <count> [-seed <n>] [-replace]    fill the events table; stop the server first
+  bench load -events <count> [-seed <n>] -keep         work out the answers for events that are already there
+  bench verify                                         wait until all is copied, check the answers
   bench ingest [-start <n>] [-max <n>] [-batch <n>]    double the event rate until it fails
   bench warm                                           time each query, data cached
   bench cold -query <name>                             time one query once
@@ -65,7 +65,7 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	repeatEvery := flags.Int("repeat-every", 0, "send every n-th request a second time instead of a new one")
 	rate := flags.Int("rate", 0, "events per second for a mixed run")
 	clients := flags.String("clients", "1,4,16", "query clients for each stage of a mixed run")
-	name := flags.String("query", "", "query for a cold run: "+strings.Join(bench.QueryNames, ", "))
+	name := flags.String("query", "", "query for a cold run: "+strings.Join(bench.QueryNames, ", ")+" or browsers")
 	flags.Parse(args)
 
 	if *repeatEvery < 0 || *repeatEvery == 1 {
@@ -80,6 +80,7 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	}
 	r := &bench.Runner{
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
+		ClickHouseURL: os.Getenv("CLICKHOUSE_URL"),
 		ServerURL:     os.Getenv("SERVER_URL"),
 		PrometheusURL: os.Getenv("PROMETHEUS_URL"),
 		MetricsAddr:   cmp.Or(os.Getenv("METRICS_ADDR"), ":9467"),
@@ -143,16 +144,17 @@ func load(ctx context.Context, file string, args []string) error {
 	events := flags.Int("events", 0, "number of events")
 	seed := flags.Uint64("seed", 1, "the same seed and count give the same events")
 	replace := flags.Bool("replace", false, "delete ALL existing events first")
-	indexes := flags.String("indexes", "", "candidate indexes to create, separated by commas: "+strings.Join(bench.IndexNames(), ", "))
+	keep := flags.Bool("keep", false, "the databases hold this dataset already: only work out its answers")
 	flags.Parse(args)
 
-	var names []string
-	if *indexes != "" {
-		names = strings.Split(*indexes, ",")
+	progress := func(n int) { fmt.Printf("%d of %d events\n", n, *events) }
+	var d *bench.Dataset
+	var err error
+	if *keep {
+		d, err = bench.Loaded(ctx, os.Getenv("DATABASE_URL"), *seed, *events, progress)
+	} else {
+		d, err = bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *replace, progress)
 	}
-	d, err := bench.Load(ctx, os.Getenv("DATABASE_URL"), *seed, *events, names, *replace, func(n int) {
-		fmt.Printf("%d of %d events\n", n, *events)
-	})
 	if errors.Is(err, bench.ErrNotEmpty) {
 		return fmt.Errorf("%w; to delete every event in it, add -replace", err)
 	}
@@ -177,6 +179,14 @@ func load(ctx context.Context, file string, args []string) error {
 func verify(ctx context.Context, file string) error {
 	d, err := readDataset(file)
 	if err != nil {
+		return err
+	}
+	took, err := bench.WaitUntilCopied(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("waited %.1f s until all events were in ClickHouse\n", took.Seconds())
+	if err := bench.CompareDatabases(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL")); err != nil {
 		return err
 	}
 	if err := bench.Verify(ctx, os.Getenv("SERVER_URL"), d.Checks); err != nil {

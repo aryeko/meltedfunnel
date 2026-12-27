@@ -1,5 +1,5 @@
 # The system under test, plus an optional monitoring stack:
-#   docker compose up -d --build                            server and Postgres
+#   docker compose up -d --build                            server and databases
 #   docker compose --profile observability up -d --build    with Prometheus and Grafana
 #
 # Passwords and keys here are for local use. Every port is bound to 127.0.0.1.
@@ -33,11 +33,36 @@ services:
     cpus: 4
     mem_limit: 8g
 
+  # Holds a copy of every event and answers all queries.
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.77.10
+    environment:
+      CLICKHOUSE_USER: meltedfunnel
+      CLICKHOUSE_PASSWORD: meltedfunnel
+      CLICKHOUSE_DB: meltedfunnel
+    ports: ["127.0.0.1:9001:9000"]
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse.xml:/etc/clickhouse-server/config.d/meltedfunnel.xml:ro
+    healthcheck:
+      # By its own address: only the first start's temporary server answers on localhost alone.
+      test: ["CMD-SHELL", "wget -qO- http://$$(hostname -i):8123/ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    ulimits: { nofile: 262144 }
+    cpus: 4
+    mem_limit: 8g
+
   server:
     build: { context: ., target: server }
     environment:
       # DB_PARAMS sets Postgres settings for the server's sessions, for diagnosis only.
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel${DB_PARAMS:+?$DB_PARAMS}
+      CLICKHOUSE_URL: clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000/meltedfunnel
+      # How many weeks Postgres keeps, with the current one. ClickHouse keeps all. 0 never
+      # drops one.
+      KEEP_WEEKS: ${KEEP_WEEKS:-5}
       POOL_SIZE: ${POOL_SIZE:-16}
       # How many batches are written at once, the most events in one, and how long its
       # first event may wait for others.
@@ -55,6 +80,7 @@ services:
       - "127.0.0.1:9464:9464" # metrics and Go profiles
     depends_on:
       postgres: { condition: service_healthy }
+      clickhouse: { condition: service_started } # events are stored while it is down
     cpus: 4
     mem_limit: 2g
 
@@ -64,6 +90,7 @@ services:
     build: { context: ., target: bench }
     environment:
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
+      CLICKHOUSE_URL: clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000/meltedfunnel
       SERVER_URL: http://server:8000
       DATASET_FILE: /data/dataset.json
       PROMETHEUS_URL: ${BENCH_PROMETHEUS_URL-http://prometheus:9090}
@@ -77,6 +104,7 @@ services:
       - ./bench/out:/data
     depends_on:
       postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
     cpus: ${BENCH_CPUS:-4}
     mem_limit: 4g
 
@@ -126,5 +154,6 @@ services:
 
 volumes:
   postgres-19-data:
+  clickhouse-data:
   prometheus-data:
   grafana-data:

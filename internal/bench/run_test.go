@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
+	"github.com/aryeko/meltedfunnel/internal/copier"
 	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
@@ -212,8 +215,8 @@ func TestTooFewQuerySamplesFail(t *testing.T) {
 
 func TestRunsAgainstTheServer(t *testing.T) {
 	ctx := t.Context()
-	url := postgrestest.NewDatabase(t)
-	dataset, err := Load(ctx, url, 1, 20_000, []string{"unique_users"}, false, func(int) {})
+	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
+	dataset, err := Load(ctx, url, clickHouseURL, 1, 20_000, false, func(int) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,12 +226,27 @@ func TestRunsAgainstTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
+	columns, err := clickhouse.Open(clickHouseURL, 6, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(columns.Close)
+	copying := make(chan struct{})
+	workerCtx, stop := context.WithCancel(ctx)
+	go func() {
+		defer close(copying)
+		(&copier.Worker{From: store, To: columns, Metrics: m}).Run(workerCtx)
+	}()
+	defer func() { stop(); <-copying }()
+	if _, err := WaitUntilCopied(ctx, url); err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	captures, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	queries, err := query.NewHandler(ctx, store, 4)
+	queries, err := query.NewHandler(ctx, store, columns, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +254,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	mux.Handle("POST "+query.Path, queries)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	r := &Runner{DatabaseURL: url, ServerURL: server.URL, MetricsAddr: "127.0.0.1:0", ResultsDir: t.TempDir(), Dataset: dataset, Connections: 32}
+	r := &Runner{DatabaseURL: url, ClickHouseURL: clickHouseURL, ServerURL: server.URL, MetricsAddr: "127.0.0.1:0", ResultsDir: t.TempDir(), Dataset: dataset, Connections: 32}
 
 	ramp, err := r.Ramp(ctx, 200, 400, 2, time.Second)
 	if err != nil {
@@ -265,13 +283,16 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(warm.Indexes) != 5 || warm.Indexes[0].Name != "candidate_unique_users" || warm.Indexes[0].Bytes == 0 {
-		t.Errorf("report has indexes %+v, want candidate_unique_users and the server's 4", warm.Indexes)
+	if len(warm.Indexes) != 2 || warm.Indexes[0].Name != "events_project_uuid" || warm.Indexes[0].Bytes == 0 {
+		t.Errorf("report has indexes %+v, want events_project_uuid and events_stored_xid", warm.Indexes)
+	}
+	if c := warm.ClickHouse; int(c.Events) != 20_000+ramp.Stored+repeats.Stored+mixed.Stored || c.Bytes == 0 || len(c.Columns) != 7 {
+		t.Errorf("report describes ClickHouse as %+v", c)
 	}
 	if ramp.Network.Samples != networkSamples {
 		t.Errorf("network check has %d samples", ramp.Network.Samples)
 	}
-	if len(mixed.Ingest) != 2 || len(mixed.Queries) != 4 || len(warm.Queries) != 4 {
+	if len(mixed.Ingest) != 2 || len(mixed.Queries) != 4 || len(warm.Queries) != 5 {
 		t.Errorf("stages: %d ingest, %d mixed queries, %d warm queries", len(mixed.Ingest), len(mixed.Queries), len(warm.Queries))
 	}
 	// Events sent during a run must not change the answers.
@@ -281,7 +302,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 		}
 	}
 	plan, err := os.ReadFile(r.dir + "/plan-timeline.txt")
-	if err != nil || !strings.Contains(string(plan), "actual") {
+	if err != nil || !strings.Contains(string(plan), "Granules") || !strings.Contains(string(plan), "ms, read") {
 		t.Errorf("plan = %q, %v", plan, err)
 	}
 	if err := Verify(context.WithoutCancel(ctx), server.URL, dataset.Checks); err != nil {

@@ -40,13 +40,13 @@ var (
 	widths    = []string{"1920", "1440", "390", "1536", "2560"}
 )
 
-// Event is one generated event. Project, Name and Country are indexes. Country is
+// Event is one generated event. Project, Name, Country and Browser are indexes. Country is
 // len(countries) when the event has none.
 type Event struct {
-	Project, Name, Country, User int
-	UUID                         uuid.UUID
-	Timestamp, ReceivedAt        time.Time
-	Properties                   []byte // valid until the next event
+	Project, Name, Country, Browser, User int
+	UUID                                  uuid.UUID
+	Timestamp, ReceivedAt                 time.Time
+	Properties                            []byte // valid until the next event
 }
 
 // DistinctID is unique only inside a project, as in real data.
@@ -109,7 +109,8 @@ func (g *Generator) Next() *Event {
 		e.Country = len(countries)
 	}
 	e.UUID = g.uuid(e.Timestamp)
-	e.Properties = g.properties(e.Properties[:0], e.Country)
+	e.Browser = g.oneOf(browsers)
+	e.Properties = g.properties(e.Properties[:0], e.Country, e.Browser)
 	g.next++
 	g.addToDigest(e)
 	return e
@@ -122,21 +123,22 @@ func (g *Generator) uuid(at time.Time) (id uuid.UUID) {
 	return id
 }
 
-func (g *Generator) properties(b []byte, country int) []byte {
+func (g *Generator) properties(b []byte, country, browser int) []byte {
 	b = append(b, '{')
 	if country < len(countries) {
 		b = append(b, `"country":"`+countries[country]+`",`...)
 	}
-	b = append(b, `"browser":"`+g.oneOf(browsers)+`","os":"`+g.oneOf(systems)+`","path":"`+g.oneOf(paths)+
-		`","referrer":"`+g.oneOf(referrers)+`","screen_width":`+g.oneOf(widths)+`,"app_version":"2.`...)
+	b = append(b, `"browser":"`+browsers[browser]+`","os":"`+systems[g.oneOf(systems)]+`","path":"`+paths[g.oneOf(paths)]+
+		`","referrer":"`+referrers[g.oneOf(referrers)]+`","screen_width":`+widths[g.oneOf(widths)]+`,"app_version":"2.`...)
 	b = strconv.AppendUint(b, g.rng.Uint64N(20), 10)
 	b = append(b, `.0","session_id":"`...)
 	b = hex.AppendEncode(b, binary.BigEndian.AppendUint64(nil, g.rng.Uint64()))
 	return append(b, `"}`...)
 }
 
-func (g *Generator) oneOf(values []string) string {
-	return values[g.small.pick(g.rng)%len(values)]
+// oneOf returns the index of one of the values.
+func (g *Generator) oneOf(values []string) int {
+	return g.small.pick(g.rng) % len(values)
 }
 
 func (g *Generator) addToDigest(e *Event) {

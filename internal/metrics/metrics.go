@@ -4,6 +4,7 @@ package metrics
 import (
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -46,6 +47,13 @@ type Metrics struct {
 	batches  prometheus.Histogram
 	repeats  prometheus.Counter
 	queries  *prometheus.HistogramVec
+
+	copied      prometheus.Counter
+	copyBatches prometheus.Histogram
+	copyDelay   prometheus.Histogram
+	// oldestUncopied is when the oldest event that waits to be copied was received, in
+	// microseconds since 1970, or 0 if none waits.
+	oldestUncopied atomic.Int64
 }
 
 // New creates and registers the collectors.
@@ -66,7 +74,24 @@ func New() *Metrics {
 			Name: "mf_ingest_duplicates_total", Help: "Events skipped because they were already stored."}),
 		queries: histogram("mf_query_stage_duration_seconds",
 			"Time spent in each stage of a query.", "query", "stage"),
+		copied: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "mf_copy_events_total", Help: "Events copied to ClickHouse."}),
+		copyBatches: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "mf_copy_batch_duration_seconds", Help: "Time to copy a batch to ClickHouse.", NativeHistogramBucketFactor: 1.1}),
+		copyDelay: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "mf_copy_delay_seconds", NativeHistogramBucketFactor: 1.1,
+			Help: "From receiving an event to having it in ClickHouse, where queries see it."}),
 	}
+	// Read at every scrape, so it also rises while copying is stuck.
+	m.registry.MustRegister(m.copied, m.copyBatches, m.copyDelay, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "mf_copy_lag_seconds", Help: "Age of the oldest event that is not in ClickHouse yet."},
+		func() float64 {
+			oldest := m.oldestUncopied.Load()
+			if oldest == 0 {
+				return 0
+			}
+			return time.Since(time.UnixMicro(oldest)).Seconds()
+		}))
 	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.batches, m.repeats, m.queries,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
@@ -102,6 +127,25 @@ func (m *Metrics) ObserveBatch(events int) { m.batches.Observe(float64(events)) 
 
 // CountDuplicates adds events that were already stored.
 func (m *Metrics) CountDuplicates(events int) { m.repeats.Add(float64(events)) }
+
+// SetOldestUncopied records when the oldest event that waits to be copied was received, or
+// the zero time if none waits.
+func (m *Metrics) SetOldestUncopied(received time.Time) {
+	if received.IsZero() {
+		m.oldestUncopied.Store(0)
+		return
+	}
+	m.oldestUncopied.Store(received.UnixMicro())
+}
+
+// ObserveCopy records a batch that was copied, and when its new events were received.
+func (m *Metrics) ObserveCopy(start, visible time.Time, events int, received []time.Time) {
+	m.copied.Add(float64(events))
+	m.copyBatches.Observe(time.Since(start).Seconds())
+	for _, t := range received {
+		m.copyDelay.Observe(visible.Sub(t).Seconds())
+	}
+}
 
 // WatchQueue reports how many events wait for a writer, read at every scrape.
 func (m *Metrics) WatchQueue(length func() int) {

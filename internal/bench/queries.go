@@ -10,9 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/aryeko/meltedfunnel/internal/postgres"
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 )
 
 const (
@@ -22,8 +20,13 @@ const (
 	queryBudget = 2 * time.Minute
 )
 
-// QueryNames are the four queries a run measures, in order.
+// QueryNames are the four queries that a mixed run sends, in order. They are the same in
+// every step, so that steps can be compared.
 var QueryNames = []string{"trend", "unique_users", "breakdown", "timeline"}
+
+// browserQuery is a breakdown by a property that no step counted in advance. It is timed
+// alone.
+const browserQuery = "browsers"
 
 // QueryResult is one query's latency.
 type QueryResult struct {
@@ -40,7 +43,7 @@ type QueryResult struct {
 // whole range, which returns or counts the most rows.
 func (r *Runner) target(name string) (Check, error) {
 	want := map[string]string{"trend": "trend/90d/" + eventNames[0], "unique_users": "unique_users/90d",
-		"breakdown": "breakdown/90d/" + eventNames[0], "timeline": "timeline/busy"}[name]
+		"breakdown": "breakdown/90d/" + eventNames[0], browserQuery: "browsers/90d/" + eventNames[0], "timeline": "timeline/busy"}[name]
 	i := slices.IndexFunc(r.Dataset.Checks, func(c Check) bool { return want != "" && c.Name == want })
 	if i < 0 {
 		return Check{}, fmt.Errorf("no query named %q", name)
@@ -97,29 +100,21 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 	return results, ctx.Err()
 }
 
-// savePlans records how Postgres runs each query.
+// savePlans records what ClickHouse reads for each query.
 func (r *Runner) savePlans(ctx context.Context) error {
-	conn, err := pgx.Connect(ctx, r.DatabaseURL)
-	if err != nil {
-		return err
-	}
-	defer conn.Close(context.WithoutCancel(ctx))
 	project := r.Dataset.Checks[0].Project
 	from, to := firstDay, firstDay.AddDate(0, 0, days)
 	for name, q := range map[string]struct {
 		sql  string
 		args []any
 	}{
-		"trend":        {postgres.EventsPerDaySQL, []any{project, eventNames[0], from, to}},
-		"unique_users": {postgres.UsersPerWeekSQL, postgres.UsersPerWeekArgs(project, from, to)},
-		"breakdown":    {postgres.TopCountriesSQL, []any{project, eventNames[0], from, to, breakdownLimit + 1}},
-		"timeline":     {postgres.UserTimelineSQL, []any{project, distinctID(0), from.Add(-time.Second), to, timelineLimit + 1}},
+		"trend":        {clickhouse.EventsPerDaySQL, clickhouse.EventsPerDayArgs(project, eventNames[0], from, to)},
+		"unique_users": {clickhouse.UsersPerWeekSQL, clickhouse.UsersPerWeekArgs(project, from, to)},
+		"breakdown":    {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "country", from, to, breakdownLimit+1)},
+		browserQuery:   {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "browser", from, to, breakdownLimit+1)},
+		"timeline":     {clickhouse.UserTimelineSQL, clickhouse.UserTimelineArgs(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1)},
 	} {
-		rows, err := conn.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS, SETTINGS) "+q.sql, q.args...)
-		if err != nil {
-			return fmt.Errorf("explain %s: %w", name, err)
-		}
-		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		lines, err := r.columns.Explain(ctx, q.sql, q.args...)
 		if err != nil {
 			return fmt.Errorf("explain %s: %w", name, err)
 		}

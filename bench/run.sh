@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Runs one benchmark REPEATS times, each from freshly loaded data.
-# Usage: bench/run.sh ingest | batch | queries | mixed
+# Usage: bench/run.sh ingest | batch | queries | mixed | outage
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 run=${1:-}
 EVENTS=${EVENTS:-1000000}
 SEED=${SEED:-1}
-INDEXES=${INDEXES:-}
 REPEATS=${REPEATS:-3}
 STAGE=${STAGE:-60s}
 START=${START:-}
@@ -20,7 +19,7 @@ REPEAT_EVERY=${REPEAT_EVERY:-0}
 
 case $run in
   ingest | batch | queries) ;;
-  mixed) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
+  mixed | outage) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
   *) sed -n '2,3p' "$0" >&2; exit 2 ;;
 esac
 
@@ -33,8 +32,10 @@ fi'
 export BENCH_USER="$(id -u):$(id -g)"
 export GIT_COMMIT="$(git describe --always --dirty --abbrev=12)"
 export HOST_INFO="$(sh -c "$describe_machine"); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
-export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s} MAX_QUERIES=${MAX_QUERIES:-4}
-export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT MAX_QUERIES=$MAX_QUERIES"
+# KEEP_WEEKS=0 keeps the benchmark's events, which are months old, in Postgres too, so that
+# both databases can be compared after a run.
+export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s} MAX_QUERIES=${MAX_QUERIES:-4} KEEP_WEEKS=0
+export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT MAX_QUERIES=$MAX_QUERIES KEEP_WEEKS=$KEEP_WEEKS"
 mkdir -p bench/out
 
 case $CLIENT in
@@ -77,6 +78,7 @@ client_env() {
   [[ $MONITORING == 1 ]] || prometheus=
   client_vars=(
     DATABASE_URL=postgres://meltedfunnel:meltedfunnel@127.0.0.1:5433/meltedfunnel
+    CLICKHOUSE_URL=clickhouse://meltedfunnel:meltedfunnel@127.0.0.1:9001/meltedfunnel
     DATASET_FILE="$1/dataset.json"
     SERVER_URL="http://$2:8000"
     CLIENT_INFO="$3"
@@ -107,9 +109,9 @@ case $CLIENT in
     ;;
   ssh)
     # Load goes straight to the server. The tunnel carries only what surrounds a
-    # run: Postgres and Prometheus for the client, and its metrics for Prometheus.
+    # run: the databases and Prometheus for the client, and its metrics for Prometheus.
     ssh -f -N -M -S "$tunnel" -o BatchMode=yes -o ExitOnForwardFailure=yes ${SSH_OPTS:-} \
-      -R 127.0.0.1:5433:127.0.0.1:5433 -R 127.0.0.1:9090:127.0.0.1:9090 \
+      -R 127.0.0.1:5433:127.0.0.1:5433 -R 127.0.0.1:9001:127.0.0.1:9001 -R 127.0.0.1:9090:127.0.0.1:9090 \
       -L "$metrics_host:9467:127.0.0.1:9467" "$SSH_HOST"
     remote() { ssh -S "$tunnel" -o BatchMode=yes "$SSH_HOST" "$@"; }
 
@@ -138,22 +140,30 @@ esac
 replace=
 [[ ${REPLACE:-} == 1 ]] && replace=-replace
 load() {
-  bench load -events "$EVENTS" -seed "$SEED" -indexes "$INDEXES" $replace
+  docker compose stop server # it would copy events while they are replaced
+  bench load -events "$EVENTS" -seed "$SEED" $replace
   replace=-replace
-  docker compose restart server
+  docker compose up -d server
   bench verify
 }
 
-# Restarting Postgres empties its own cache. The second command empties the
+# Restarting the databases empties their own caches. The second command empties the
 # operating system's, for all of Docker.
 empty_caches() {
-  docker compose stop server postgres
+  docker compose stop server postgres clickhouse
   docker run --rm --privileged alpine:3.23 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
-  docker compose up -d --wait postgres
+  docker compose up -d --wait postgres clickhouse
   docker compose up -d server
 }
 
-[[ $run == queries ]] && load # queries change nothing, so one load is enough
+# Queries change nothing, so one load is enough. KEEP=1 uses the events that are already
+# there, such as after an upgrade. They must be those of EVENTS and SEED.
+if [[ $run == queries && ${KEEP:-} == 1 ]]; then
+  bench load -events "$EVENTS" -seed "$SEED" -keep
+  bench verify
+elif [[ $run == queries ]]; then
+  load
+fi
 for ((i = 1; i <= REPEATS; i++)); do
   echo "== $run, repeat $i of $REPEATS"
   case $run in
@@ -169,7 +179,7 @@ for ((i = 1; i <= REPEATS; i++)); do
       measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     queries)
-      for query in trend unique_users breakdown timeline; do
+      for query in trend unique_users breakdown timeline browsers; do
         empty_caches
         measure cold -query "$query"
       done
@@ -178,6 +188,13 @@ for ((i = 1; i <= REPEATS; i++)); do
     mixed)
       load
       measure mixed -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -rate "$RATE" -stage "$STAGE"
+      ;;
+    outage)
+      load
+      # ClickHouse is killed after a minute, and started again a minute later.
+      (sleep 60; docker compose kill clickhouse; sleep 60; docker compose up -d clickhouse) &
+      measure ingest -connections "$CONNECTIONS" -batch 1 -start "$RATE" -max "$RATE" -stage 180s
+      wait
       ;;
   esac
 done

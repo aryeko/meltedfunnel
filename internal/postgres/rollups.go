@@ -101,9 +101,8 @@ func addToRollups(ctx context.Context, tx pgx.Tx, events []storedEvent, m *metri
 	return nil
 }
 
-// RebuildRollups counts all stored events again. Only events that were stored without
-// InsertBatch need it. Writers wait until the transaction ends.
-func RebuildRollups(ctx context.Context, tx pgx.Tx) error {
+// rebuildRollups counts all stored events. Writers wait until the transaction ends.
+func rebuildRollups(ctx context.Context, tx pgx.Tx) error {
 	for _, sql := range []string{
 		`LOCK TABLE events IN SHARE MODE`,
 		`TRUNCATE daily_counts, weekly_users`,

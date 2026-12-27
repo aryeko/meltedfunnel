@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/copier"
 	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
@@ -52,12 +54,22 @@ func run() error {
 	if err != nil || wait < 0 {
 		return errors.New("BATCH_WAIT must be a duration such as 10ms, or 0s")
 	}
+	keepWeeks, err := strconv.Atoi(env("KEEP_WEEKS", "5"))
+	if err != nil || keepWeeks < 0 {
+		return errors.New("KEEP_WEEKS must be a whole number, or 0 to keep all events in Postgres")
+	}
 	m := metrics.New()
 	store, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"), int32(poolSize), m)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	// Two connections more than queries: one to copy events, one to spare.
+	columns, err := clickhouse.Open(os.Getenv("CLICKHOUSE_URL"), maxQueries+2, m)
+	if err != nil {
+		return err
+	}
+	defer columns.Close()
 
 	if token := os.Getenv("DEV_PROJECT_TOKEN"); token != "" {
 		if os.Getenv("DEV_PROJECT_READ_KEY") == "" {
@@ -72,10 +84,17 @@ func run() error {
 		return fmt.Errorf("load projects: %w", err)
 	}
 
-	queryHandler, err := query.NewHandler(ctx, store, maxQueries)
+	queryHandler, err := query.NewHandler(ctx, store, columns, maxQueries)
 	if err != nil {
 		return fmt.Errorf("load projects: %w", err)
 	}
+
+	copying := make(chan struct{})
+	go func() {
+		defer close(copying)
+		(&copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks}).Run(ctx)
+	}()
+	defer func() { stop(); <-copying }() // before the databases are closed
 
 	api := http.NewServeMux()
 	api.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))

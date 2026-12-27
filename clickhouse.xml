@@ -1,0 +1,30 @@
+<!-- ClickHouse's defaults assume a far larger server. This one has 8 GB. -->
+<clickhouse>
+    <logger><level>information</level></logger>
+    <mark_cache_size>536870912</mark_cache_size>
+
+    <!-- ClickHouse logs its own work to tables, which costs CPU and disk. query_log and
+         part_log stay, because they show what a query read and how parts were merged. -->
+    <asynchronous_insert_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <background_schedule_pool_log remove="1"/>
+    <error_log remove="1"/>
+    <latency_log remove="1"/>
+    <metric_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <query_metric_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <query_views_log remove="1"/>
+    <session_log remove="1"/>
+    <text_log remove="1"/>
+    <trace_log remove="1"/>
+
+    <prometheus>
+        <port>9363</port>
+        <endpoint>/metrics</endpoint>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+    </prometheus>
+</clickhouse>

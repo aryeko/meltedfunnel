@@ -12,7 +12,10 @@ import (
 // after five runs, so the queries must not leave prepared statements behind.
 func TestQueriesArePlannedWithTheirValues(t *testing.T) {
 	ctx := t.Context()
-	s, err := Open(ctx, postgrestest.NewDatabase(t), 1, metrics.New())
+	url := postgrestest.NewDatabase(t)
+	postgrestest.Exec(t, url, postgrestest.OldTable+
+		`INSERT INTO events VALUES (1, '2026-09-01Z', now(), gen_random_uuid(), 'view', 'ann', '{}')`)
+	s, err := Open(ctx, url, 1, metrics.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +39,7 @@ func TestQueriesArePlannedWithTheirValues(t *testing.T) {
 	}
 	var prepared int
 	err = s.pool.QueryRow(ctx,
-		`SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%FROM events%' AND statement NOT LIKE '%pg_prepared%'`).Scan(&prepared)
+		`SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%WHERE project_id = $1%' AND statement NOT LIKE '%pg_prepared%'`).Scan(&prepared)
 	if err != nil {
 		t.Fatal(err)
 	}

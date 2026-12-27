@@ -32,6 +32,8 @@ type Check struct {
 type answers struct {
 	// counts is indexed by project, event name, country and day.
 	counts [projectCount][][][days]int64
+	// browsers is the same with browsers instead of countries.
+	browsers [projectCount][][][days]int64
 	// active holds one bit per user, by project and week.
 	active [projectCount][weeks][]uint64
 	// latest holds the last events of a few users in each project.
@@ -49,8 +51,10 @@ func newAnswers(g *Generator) *answers {
 	a := &answers{}
 	for p := range projectCount {
 		a.counts[p] = make([][][days]int64, len(eventNames))
+		a.browsers[p] = make([][][days]int64, len(eventNames))
 		for n := range a.counts[p] {
 			a.counts[p][n] = make([][days]int64, len(countries)+1)
+			a.browsers[p][n] = make([][days]int64, len(browsers))
 		}
 		users := len(g.users[p])
 		for w := range weeks {
@@ -65,6 +69,7 @@ func newAnswers(g *Generator) *answers {
 func (a *answers) add(e *Event) {
 	day := int(e.Timestamp.Sub(firstDay) / (24 * time.Hour))
 	a.counts[e.Project][e.Name][e.Country][day]++
+	a.browsers[e.Project][e.Name][e.Browser][day]++
 	a.active[e.Project][(day+1)/7][e.User/64] |= 1 << (e.User % 64) // firstDay is a Tuesday
 
 	if events, ok := a.latest[e.Project][e.User]; ok {
@@ -100,11 +105,10 @@ func (a *answers) checks(ids [projectCount]int64, keys [projectCount]string) ([]
 			for _, n := range []int{0, len(eventNames) - 1} {
 				label := fmt.Sprintf("%s/%s", r.name, eventNames[n])
 				add("trend/"+label, trendRequest(r.from, eventNames[n], "total", "day"), a.trend(p, n, r.from))
-				q := trendRequest(r.from, eventNames[n], "total", "day")
-				q["trendsFilter"] = object{"display": "ActionsBarValue"}
-				q["breakdownFilter"] = object{"breakdown": "country", "breakdown_type": "event",
-					"breakdown_limit": breakdownLimit, "breakdown_hide_other_aggregation": true}
-				add("breakdown/"+label, q, a.breakdown(p, n, r.from))
+				add("breakdown/"+label, breakdownRequest(r.from, eventNames[n], "country"),
+					breakdown(a.counts[p][n], append(slices.Clone(countries), postgres.NoValue), r.from))
+				add("browsers/"+label, breakdownRequest(r.from, eventNames[n], "browser"),
+					breakdown(a.browsers[p][n], browsers, r.from))
 			}
 			add("unique_users/"+r.name, trendRequest(r.from, nil, "dau", "week"), a.uniqueUsers(p, r.from))
 		}
@@ -137,6 +141,14 @@ func trendRequest(from int, event any, math, interval string) object {
 		"dateRange": object{"date_from": dayName(from), "date_to": dayName(days - 1)},
 		"series":    []object{{"kind": "EventsNode", "event": event, "math": math}},
 	}
+}
+
+func breakdownRequest(from int, event, property string) object {
+	q := trendRequest(from, event, "total", "day")
+	q["trendsFilter"] = object{"display": "ActionsBarValue"}
+	q["breakdownFilter"] = object{"breakdown": property, "breakdown_type": "event",
+		"breakdown_limit": breakdownLimit, "breakdown_hide_other_aggregation": true}
+	return q
 }
 
 func line(label string, names []string, data []int64) object {
@@ -174,18 +186,16 @@ func (a *answers) uniqueUsers(project, from int) object {
 	return line("All events", names, data)
 }
 
-func (a *answers) breakdown(project, name, from int) object {
+// breakdown takes the daily counts of each value.
+func breakdown(counts [][days]int64, values []string, from int) object {
 	type row struct {
 		value string
 		total int64
 	}
 	var rows []row
-	for country := range a.counts[project][name] {
-		r := row{value: postgres.NoValue}
-		if country < len(countries) {
-			r.value = countries[country]
-		}
-		for _, n := range a.counts[project][name][country][from:] {
+	for i, value := range values {
+		r := row{value: value}
+		for _, n := range counts[i][from:] {
 			r.total += n
 		}
 		if r.total > 0 {

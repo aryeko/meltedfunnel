@@ -12,51 +12,44 @@ CREATE TABLE IF NOT EXISTS events (
     uuid        uuid        NOT NULL,
     event       text        NOT NULL,
     distinct_id text        NOT NULL,
-    properties  jsonb       NOT NULL
+    properties  jsonb       NOT NULL,
+    -- The transaction that stored the event, which tells what is still to be copied to
+    -- ClickHouse. It is 0 for events from before copying existed. See copy.go.
+    stored_xid  xid8        NOT NULL DEFAULT pg_current_xact_id()
 ) PARTITION BY RANGE (timestamp);
 
 -- Each week has a partition, created when its first event arrives. See partitions.go.
 -- This one holds events whose time is far off, mostly because a client's clock is wrong.
 CREATE TABLE IF NOT EXISTS events_default PARTITION OF events DEFAULT;
 
--- docs/step-1 and docs/step-3 measure what each index gains and costs.
-
--- Events per day.
-CREATE INDEX IF NOT EXISTS events_trend ON events (project_id, event, timestamp);
-
--- Active users per week. Holds the rows in the order the count needs, so there is
--- nothing to sort. The date_trunc expression must match the query's.
-CREATE INDEX IF NOT EXISTS events_unique_users
-    ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);
-
--- One user's latest events. Users land all over this index, so it slows storing events
--- down unless it is small. Each partition has its own, which keeps it small.
-CREATE INDEX IF NOT EXISTS events_timeline ON events (project_id, distinct_id, timestamp, uuid);
-
 -- Makes a retry safe: an event that the project already has is skipped. Postgres checks
 -- uniqueness inside one partition only, so the timestamp must be part of it. A retry
 -- has to send the same timestamp again, or the event is stored twice.
 CREATE UNIQUE INDEX IF NOT EXISTS events_project_uuid ON events (project_id, uuid, timestamp);
 
--- Totals kept next to the events, so queries do not count the same events again. Each
--- event is added in the transaction that stores it. See rollups.go.
+-- Finds the events to copy. New ones always go at its end, which keeps it cheap.
+CREATE INDEX IF NOT EXISTS events_stored_xid ON events (stored_xid) WHERE stored_xid > '0';
 
--- Events per day and top countries. country is '$$_posthog_breakdown_null_$$' for events
--- without one, so every event is in exactly one row.
-CREATE TABLE IF NOT EXISTS daily_counts (
-    project_id bigint NOT NULL,
-    event      text   NOT NULL,
-    day        date   NOT NULL, -- in UTC
-    country    text   NOT NULL,
-    events     bigint NOT NULL,
-    PRIMARY KEY (project_id, event, day, country)
+-- How far copying to ClickHouse is.
+CREATE TABLE IF NOT EXISTS copy_state (
+    only_row       boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+    -- Part of every batch's token, so another database's batch 1 is not taken for this one's.
+    copy_id        uuid    NOT NULL DEFAULT gen_random_uuid(),
+    batch          bigint  NOT NULL DEFAULT 0, -- the number of the last batch
+    copied         bigint  NOT NULL DEFAULT 0, -- events in all finished batches
+    copied_below   xid8    NOT NULL DEFAULT '1', -- events of earlier transactions are copied
+    copying_below  xid8,                       -- the end of an unfinished batch
+    -- True while events from before copying existed are being copied. Queries stay on
+    -- Postgres until then.
+    upgrading      boolean NOT NULL DEFAULT false,
+    dropped_before date    NOT NULL DEFAULT '0001-01-01' -- weeks before this get no partition
 );
+INSERT INTO copy_state DEFAULT VALUES ON CONFLICT DO NOTHING;
 
--- Active users per week. Users are listed, not counted, because counts of different
--- users cannot be added up: the same user can be in both.
-CREATE TABLE IF NOT EXISTS weekly_users (
-    project_id  bigint NOT NULL,
-    week        date   NOT NULL, -- its Monday, in UTC
-    distinct_id text   NOT NULL,
-    PRIMARY KEY (project_id, week, distinct_id)
+-- Partitions whose events have stored_xid 0 and are still to be copied, by ranges of pages.
+CREATE TABLE IF NOT EXISTS copy_old_weeks (
+    partition text   PRIMARY KEY,
+    pages     bigint NOT NULL,
+    next_page bigint NOT NULL DEFAULT 0,
+    to_page   bigint -- the end of an unfinished batch
 );

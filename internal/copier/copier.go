@@ -1,0 +1,252 @@
+// Package copier copies events from Postgres to ClickHouse, and drops them from Postgres
+// once they are old.
+package copier
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/metrics"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+)
+
+const (
+	interval   = time.Second     // between two looks for new events
+	retryAfter = 5 * time.Second // after an error
+	dropEvery  = time.Hour
+)
+
+// Worker copies events. Any number of servers can run one: only one at a time works.
+type Worker struct {
+	From      *postgres.Store
+	To        *clickhouse.Store
+	Metrics   *metrics.Metrics
+	KeepWeeks int // how many weeks Postgres keeps, counting the current one, or 0 for all
+
+	nextDrop time.Time
+}
+
+// Run copies until ctx ends. After any error it starts again where it was.
+func (w *Worker) Run(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := w.work(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if !errors.Is(err, postgres.ErrCopying) { // another server does it
+			slog.Error("copying to ClickHouse stopped, trying again soon", "error", err)
+		}
+		wait(ctx, retryAfter)
+	}
+}
+
+func (w *Worker) work(ctx context.Context) error {
+	source, err := w.From.OpenCopySource(ctx)
+	if err != nil {
+		return err
+	}
+	defer source.Close(context.WithoutCancel(ctx))
+	// Everything below needs ClickHouse. The lag must grow also while it is down.
+	oldest, err := source.OldestNew(ctx)
+	if err != nil {
+		return err
+	}
+	w.Metrics.SetOldestUncopied(oldest)
+	if err := w.To.CreateTable(ctx); err != nil {
+		return fmt.Errorf("create table: %w", err)
+	}
+	if err := w.check(ctx, source); err != nil {
+		return err
+	}
+	b, err := source.Unfinished(ctx)
+	if err != nil {
+		return err
+	}
+	if b != nil {
+		if err := w.copy(ctx, source, b); err != nil {
+			return err
+		}
+	}
+	for {
+		started := time.Now()
+		more, err := w.step(ctx, source)
+		if err != nil {
+			return err
+		}
+		if !more {
+			wait(ctx, interval-time.Since(started))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+}
+
+// step copies one batch of new events and one of old ones, so neither holds up the other.
+// It reports whether there is more to copy now.
+func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bool, err error) {
+	b, oldest, err := source.NextNew(ctx)
+	if err != nil {
+		return false, err
+	}
+	w.Metrics.SetOldestUncopied(oldest)
+	if b != nil {
+		if err := w.copy(ctx, source, b); err != nil {
+			return false, err
+		}
+		more = b.Full
+	}
+	b, err = source.NextOld(ctx)
+	if err != nil {
+		return false, err
+	}
+	if b != nil {
+		return true, w.copy(ctx, source, b)
+	}
+	if source.Upgrading() {
+		return more, w.finishUpgrade(ctx, source)
+	}
+	if w.KeepWeeks > 0 && !time.Now().Before(w.nextDrop) {
+		return more, w.dropOld(ctx, source)
+	}
+	return more, nil
+}
+
+func (w *Worker) copy(ctx context.Context, source *postgres.CopySource, b *postgres.Batch) error {
+	start := time.Now()
+	var received []time.Time
+	n, err := w.To.Insert(ctx, b.Token, func(add func(*postgres.Event) error) error {
+		return source.Read(ctx, b, func(e *postgres.Event) error {
+			if !b.Old {
+				received = append(received, e.ReceivedAt)
+			}
+			return add(e)
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("copy batch %s: %w", b.Token, err)
+	}
+	// Before the batch counts as done, make sure that ClickHouse took all of it. It would
+	// also skip a batch if it wrongly took its token for a repeated one.
+	before, _, err := source.Copied(ctx)
+	if err != nil {
+		return err
+	}
+	stored, err := w.To.Count(ctx)
+	if err != nil {
+		return err
+	}
+	if stored != before+n {
+		return fmt.Errorf("ClickHouse has %d events after batch %s, want %d", stored, b.Token, before+n)
+	}
+	visible := time.Now()
+	if err := source.Finish(ctx, b, n); err != nil {
+		return err
+	}
+	w.Metrics.ObserveCopy(start, visible, int(n), received)
+	return nil
+}
+
+// check stops a worker whose two databases do not belong together, such as after one of
+// them was deleted.
+func (w *Worker) check(ctx context.Context, source *postgres.CopySource) error {
+	want, unfinished, err := source.Copied(ctx)
+	if err != nil {
+		return err
+	}
+	stored, err := w.To.Count(ctx)
+	if err != nil {
+		return err
+	}
+	if stored < want || stored > want && !unfinished {
+		return fmt.Errorf("ClickHouse has %d events, but %d were copied to it", stored, want)
+	}
+	return nil
+}
+
+func (w *Worker) finishUpgrade(ctx context.Context, source *postgres.CopySource) error {
+	want, err := source.WeekCounts(ctx)
+	if err != nil {
+		return err
+	}
+	got, err := w.To.WeekCounts(ctx)
+	if err != nil {
+		return err
+	}
+	if err := Compare(want, got); err != nil {
+		return err
+	}
+	done, err := source.FinishUpgrade(ctx)
+	if done {
+		slog.Info("all events are in ClickHouse, which answers queries from now on")
+	}
+	return err
+}
+
+// Compare returns an error that names the first difference between the events in Postgres
+// and in ClickHouse.
+func Compare(postgresCounts, clickHouseCounts []postgres.WeekCount) error {
+	same := func(a, b postgres.WeekCount) bool {
+		return a.ProjectID == b.ProjectID && a.Week.Equal(b.Week) && a.Events == b.Events && a.UUIDs == b.UUIDs
+	}
+	if slices.EqualFunc(postgresCounts, clickHouseCounts, same) {
+		return nil
+	}
+	i := 0
+	for i < min(len(postgresCounts), len(clickHouseCounts)) && same(postgresCounts[i], clickHouseCounts[i]) {
+		i++
+	}
+	at := func(all []postgres.WeekCount) string {
+		if i == len(all) {
+			return "nothing more"
+		}
+		return fmt.Sprintf("%d events of project %d in the week of %s", all[i].Events, all[i].ProjectID, all[i].Week.UTC().Format(time.DateOnly))
+	}
+	return fmt.Errorf("the databases differ: Postgres has %s, ClickHouse has %s", at(postgresCounts), at(clickHouseCounts))
+}
+
+// dropOld drops the weeks that Postgres no longer keeps, once ClickHouse has their events.
+func (w *Worker) dropOld(ctx context.Context, source *postgres.CopySource) error {
+	keepFrom := postgres.WeekOf(time.Now()).AddDate(0, 0, -7*(w.KeepWeeks-1))
+	weeks, err := source.WeeksBefore(ctx, keepFrom)
+	if err != nil {
+		return err
+	}
+	for _, week := range weeks {
+		want, err := source.CountWeek(ctx, week)
+		if err != nil {
+			return err
+		}
+		got, err := w.To.CountWeek(ctx, week)
+		if err != nil {
+			return err
+		}
+		// ClickHouse can have more: events that came early and were already deleted from
+		// the catch-all partition when their week began.
+		if got < want {
+			return fmt.Errorf("the week of %s has %d events in Postgres, but only %d in ClickHouse", week.Format(time.DateOnly), want, got)
+		}
+		dropped, err := source.DropWeek(ctx, week)
+		if err != nil || !dropped { // tried again after the next batch
+			return err
+		}
+		slog.Info("dropped a week from Postgres", "week", week.Format(time.DateOnly), "events", want)
+	}
+	if err := source.KeepFrom(ctx, keepFrom); err != nil {
+		return err
+	}
+	w.nextDrop = time.Now().Add(dropEvery)
+	return nil
+}
+
+func wait(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}

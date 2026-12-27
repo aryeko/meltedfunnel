@@ -10,9 +10,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
+	"github.com/aryeko/meltedfunnel/internal/copier"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
@@ -38,45 +42,102 @@ FROM (VALUES
     (2, '11', '2026-10-05 12:00:00Z',        'view',   'ann', '{"country":"IL"}')
 ) AS v(project, id, ts, event, who, props)`
 
-func setup(t *testing.T) (http.Handler, *pgx.Conn) {
+// setup returns a server that asks ClickHouse.
+func setup(t *testing.T) http.Handler {
 	t.Helper()
-	ctx := t.Context()
 	url := postgrestest.NewDatabase(t)
-	store, err := postgres.Open(ctx, url, 2, metrics.New())
+	store, columns := open(t, url)
+	db := connect(t, url)
+	err := pgx.BeginFunc(t.Context(), db, func(tx pgx.Tx) error {
+		from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+		if err := postgres.CreateWeeks(t.Context(), tx, from, from.AddDate(0, 1, 0)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), fixture)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyAll(t, store, columns, db)
+	return handler(t, store, columns)
+}
+
+// copyAll runs a worker until ClickHouse has all events.
+func copyAll(t *testing.T, store *postgres.Store, columns *clickhouse.Store, db *pgx.Conn) {
+	t.Helper()
+	copying, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&copier.Worker{From: store, To: columns, Metrics: metrics.New()}).Run(copying)
+	}()
+	defer func() { stop(); <-done }()
+	waiting, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := postgres.WaitUntilCopied(waiting, db); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setupOld returns a server whose events are from before step 4 and not copied yet, so it
+// asks Postgres.
+func setupOld(t *testing.T) (http.Handler, *pgx.Conn) {
+	t.Helper()
+	url := postgrestest.NewDatabase(t)
+	postgrestest.Exec(t, url, postgrestest.OldTable+fixture)
+	store, columns := open(t, url)
+	if !store.Answering() {
+		t.Fatal("queries go to ClickHouse, which has no events yet")
+	}
+	return handler(t, store, columns), connect(t, url)
+}
+
+// eachStore runs a test against both.
+func eachStore(t *testing.T, test func(*testing.T, http.Handler)) {
+	t.Run("ClickHouse", func(t *testing.T) { test(t, setup(t)) })
+	t.Run("Postgres", func(t *testing.T) { h, _ := setupOld(t); test(t, h) })
+}
+
+func open(t *testing.T, url string) (*postgres.Store, *clickhouse.Store) {
+	t.Helper()
+	store, err := postgres.Open(t.Context(), url, 2, metrics.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
 	for i := 1; i <= 2; i++ {
-		if err := store.EnsureProject(ctx, "Test", fmt.Sprintf("token_%d", i), fmt.Sprintf("key_%d", i)); err != nil {
+		if err := store.EnsureProject(t.Context(), "Test", fmt.Sprintf("token_%d", i), fmt.Sprintf("key_%d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	db, err := pgx.Connect(ctx, url)
+	columns, err := clickhouse.Open(clickhousetest.NewDatabase(t), 2, metrics.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(columns.Close)
+	return store, columns
+}
+
+func connect(t *testing.T, url string) *pgx.Conn {
+	t.Helper()
+	db, err := pgx.Connect(t.Context(), url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close(context.Background()) })
-	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-		if err := postgres.CreateWeeks(ctx, tx, from, from.AddDate(0, 1, 0)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, fixture); err != nil {
-			return err
-		}
-		return postgres.RebuildRollups(ctx, tx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := query.NewHandler(ctx, store, 1)
+	return db
+}
+
+func handler(t *testing.T, store *postgres.Store, columns *clickhouse.Store) http.Handler {
+	t.Helper()
+	h, err := query.NewHandler(t.Context(), store, columns, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("POST "+query.Path, handler)
-	return mux, db
+	mux.Handle("POST "+query.Path, h)
+	return mux
 }
 
 func post(ctx context.Context, h http.Handler, project, authorization, body string) *httptest.ResponseRecorder {
@@ -117,8 +178,9 @@ const (
 		`{"breakdown":"country","breakdown_type":"event","breakdown_limit":%d,"breakdown_hide_other_aggregation":true}`
 )
 
-func TestTrend(t *testing.T) {
-	h, _ := setup(t)
+func TestTrend(t *testing.T) { eachStore(t, testTrend) }
+
+func testTrend(t *testing.T, h http.Handler) {
 	// 03 is on October 4 in UTC. 08 is in the last microsecond of the range, 09 just after it.
 	expect(t, h, trends("2026-10-04", "2026-10-08", views), `{"hasMore":false,"results":[{"label":"view","count":7,
 		"days":["2026-10-04","2026-10-05","2026-10-06","2026-10-07","2026-10-08"],"data":[2,2,0,2,1]}]}`)
@@ -126,15 +188,17 @@ func TestTrend(t *testing.T) {
 		"days":["2025-01-01"],"data":[0]}]}`)
 }
 
-func TestUniqueUsers(t *testing.T) {
-	h, _ := setup(t)
+func TestUniqueUsers(t *testing.T) { eachStore(t, testUniqueUsers) }
+
+func testUniqueUsers(t *testing.T, h http.Handler) {
 	// Ann and Bob are active in two of these weeks and count once in each.
 	expect(t, h, trends("2026-10-04", "2026-10-21", users), `{"hasMore":false,"results":[{"label":"All events","count":6,
 		"days":["2026-09-28","2026-10-05","2026-10-12","2026-10-19"],"data":[2,3,0,1]}]}`)
 }
 
-func TestBreakdown(t *testing.T) {
-	h, _ := setup(t)
+func TestBreakdown(t *testing.T) { eachStore(t, testBreakdown) }
+
+func testBreakdown(t *testing.T, h http.Handler) {
 	row := func(value string, n int) string {
 		return fmt.Sprintf(`{"label":%q,"breakdown_value":%q,"aggregated_value":%d,"count":0,"data":[],"days":[]}`, value, value, n)
 	}
@@ -145,14 +209,65 @@ func TestBreakdown(t *testing.T) {
 	expect(t, h, body(2), `{"hasMore":true,"results":[`+none+`,`+row("IL", 2)+`]}`)
 }
 
+// Values that are not plain strings, and names that would break badly quoted SQL.
+func TestUnusualValues(t *testing.T) {
+	url := postgrestest.NewDatabase(t)
+	store, columns := open(t, url)
+	at := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	name, who := `it's a "test" \\n $1 ? {x:String}`, "o'brien\\\t\n%"
+	var batch []*postgres.Event
+	add := func(e postgres.Event) {
+		e.ProjectID, e.UUID, e.ReceivedAt = 1, uuid.New(), at
+		batch = append(batch, &e)
+	}
+	for _, value := range []string{`"null"`, `null`, `""`, `7`, `true`, `"tab\t é \" \\"`, `[1,2]`} {
+		add(postgres.Event{Name: name, DistinctID: who, Timestamp: at, Properties: []byte(`{"a.b'c":` + value + `}`)})
+	}
+	// ClickHouse cannot store these times. They spread over more months than it accepts by
+	// default in one insert.
+	add(postgres.Event{Name: "far", DistinctID: "far", Timestamp: time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), Properties: []byte(`{}`)})
+	add(postgres.Event{Name: "far", DistinctID: "far", Timestamp: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), Properties: []byte(`{}`)})
+	for month := range 150 {
+		add(postgres.Event{Name: "old", DistinctID: "old", Timestamp: time.Date(2020, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC), Properties: []byte(`{}`)})
+	}
+	total := len(batch)
+	if err := store.InsertBatch(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	copyAll(t, store, columns, connect(t, url))
+	if n, err := columns.Count(t.Context()); err != nil || int(n) != total {
+		t.Errorf("%d events copied, want %d (%v)", n, total, err)
+	}
+
+	from, to := at.Truncate(24*time.Hour), at.Truncate(24*time.Hour).AddDate(0, 0, 1)
+	values, err := columns.TopValues(t.Context(), 1, name, "a.b'c", from, to, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []postgres.ValueCount{{Value: postgres.NoValue, Count: 2}, {Value: "7", Count: 1}, {Value: "[1,2]", Count: 1},
+		{Value: "null", Count: 1}, {Value: "tab\t é \" \\", Count: 1}, {Value: "true", Count: 1}}
+	if !reflect.DeepEqual(values, want) {
+		t.Errorf("got  %+v\nwant %+v", values, want)
+	}
+	timeline, err := columns.UserTimeline(t.Context(), 1, who, from, to, 100)
+	if err != nil || len(timeline) != 7 {
+		t.Errorf("%d events of %q, want 7 (%v)", len(timeline), who, err)
+	}
+	far, err := columns.UserTimeline(t.Context(), 1, "far", time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil || len(far) != 2 || !far[0].Timestamp.Equal(postgres.LastTime) || !far[1].Timestamp.Equal(postgres.FirstTime) {
+		t.Errorf("far events: %+v, %v", far, err)
+	}
+}
+
 func events(who, after, before, rest string) string {
 	return fmt.Sprintf(`{"query":{"kind":"EventsQuery","select":["uuid","event","timestamp"],"properties":
 		[{"key":"distinct_id","type":"event_metadata","operator":"exact","value":%q}],"after":%q,"before":%q%s}}`,
 		who, after, before, rest)
 }
 
-func TestTimeline(t *testing.T) {
-	h, _ := setup(t)
+func TestTimeline(t *testing.T) { eachStore(t, testTimeline) }
+
+func testTimeline(t *testing.T, h http.Handler) {
 	id := "00000000-0000-0000-0000-0000000000"
 	// Three of Bob's events share a time, so their UUIDs order them.
 	at := `"2026-10-07T12:00:00Z"`
@@ -175,7 +290,7 @@ func TestTimeline(t *testing.T) {
 }
 
 func TestRejects(t *testing.T) {
-	h, _ := setup(t)
+	h := setup(t)
 	ok := trends("2026-10-04", "2026-10-08", views)
 	bob := events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", "")
 	tests := []struct {
@@ -228,7 +343,7 @@ func TestRejects(t *testing.T) {
 
 // A lock makes the query wait forever, so only the deadline can end it.
 func TestTimeoutStopsTheQueryInPostgres(t *testing.T) {
-	h, db := setup(t)
+	h, db := setupOld(t)
 	tx, err := db.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +378,7 @@ func TestTimeoutStopsTheQueryInPostgres(t *testing.T) {
 
 // The handler under test runs one query at a time.
 func TestQueriesWaitForEachOther(t *testing.T) {
-	handler, db := setup(t)
+	handler, db := setupOld(t)
 	ctx := t.Context()
 	tx, err := db.Begin(ctx)
 	if err != nil {
