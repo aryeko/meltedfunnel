@@ -116,7 +116,7 @@ Arye answered on 2026-12-27, before the first run. Claude’s own guesses, below
 | P3 | Which of the four queries gains most from rollups, and which least? | “if user timeline gets no rolluop the winner is events per day query”. Least: the user timeline | Top countries, about 790 times faster, then events per day, about 400 times. The user timeline gains nothing |
 | P4 | Do weekly partitions change the four 90-day queries? In which direction? | “ill go with faster” | No change, except weekly users: 15 ms instead of 12 |
 | P5 | With partitions, does ingest hold 12,800 with the `timeline` index at 10M? | “it should as there will be small index to update and not huge” | Yes, it holds up to 25,600. Without partitions not even 6,400 holds |
-| P6 | With indexes but no rollups, which queries take over 1 s at 100M events? | “probably top countries first to break 1s” | Not filled in yet |
+| P6 | With indexes but no rollups, which queries take over 1 s at 100M events? | “probably top countries first to break 1s” | All but the user timeline (385 ms). Top countries is slowest, 8.7 s, then weekly users, 2.0 s, and events per day, 1.9 s. Which one crosses 1 s first was not measured |
 
 **Claude’s predictions**, guesses made before any run:
 
@@ -142,4 +142,4 @@ With 16 query clients on 10M events, ingest holds 12,800 events per second in th
 - **Rollups stay.** Alone they fail the rule, because 16 clients still starve ingest. With the query limit all three parts pass, except that 25,600/s just missed in one run.
 - **Partitions stay.** With `timeline`, 25,600/s holds with them and nothing holds without.
 - **The price:** ingest without queries holds half of what step 2 did.
-- **Runs 1 and 7**, on 100M events, are not filled in yet.
+- **At 100M events** (runs 1 and 7), three of the four queries fail in step 2, at 1.9 to 8.7 s. In the final version all pass, and the slowest takes 149 ms.
