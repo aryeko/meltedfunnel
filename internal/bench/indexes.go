@@ -10,16 +10,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// candidates are the indexes that step 1 compares, each named after the query it is
-// meant for. The server does not create them. An index that earns its place moves to
-// internal/postgres/schema.sql.
+// candidates are indexes to compare with those the server creates. An index that earns
+// its place moves to internal/postgres/schema.sql, as two did in step 1.
 var candidates = map[string]string{
-	"trend":        "(project_id, event, timestamp)",
+	// Rejected in step 1: weekly users got slower than without any index.
 	"unique_users": "(project_id, timestamp) INCLUDE (distinct_id)",
-	// Holds the rows in the order that counting distinct users per week needs, so
-	// the query does not have to sort. The expression must match the query's.
-	"unique_users_sorted": "(project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp)",
-	"timeline":            "(project_id, distinct_id, timestamp, uuid)",
+	// Rejected in step 1: one user's events in under a millisecond, but at 10M events
+	// ingest no longer holds 12,800 events per second.
+	"timeline": "(project_id, distinct_id, timestamp, uuid)",
 }
 
 // IndexNames are the candidate indexes that Load accepts.
@@ -41,16 +39,26 @@ func checkIndexNames(names []string) error {
 	return nil
 }
 
-// setIndexes leaves the events table with these candidate indexes and no others.
+// setIndexes leaves the events table with these candidates and no others, next to the
+// indexes that the server creates.
 func setIndexes(ctx context.Context, tx pgx.Tx, names []string) error {
-	for _, name := range IndexNames() {
-		index := "candidate_" + name
-		if _, err := tx.Exec(ctx, "DROP INDEX IF EXISTS "+index); err != nil {
+	rows, err := tx.Query(ctx, `
+		SELECT indexrelid::regclass::text FROM pg_index
+		WHERE indrelid = 'events'::regclass AND starts_with(indexrelid::regclass::text, 'candidate_')`)
+	if err != nil {
+		return err
+	}
+	old, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, index := range old {
+		if _, err := tx.Exec(ctx, "DROP INDEX "+index); err != nil {
 			return err
 		}
-		if !slices.Contains(names, name) {
-			continue
-		}
+	}
+	for _, name := range names {
+		index := "candidate_" + name
 		if _, err := tx.Exec(ctx, "CREATE INDEX "+index+" ON events "+candidates[name]); err != nil {
 			return fmt.Errorf("create index %s: %w", index, err)
 		}

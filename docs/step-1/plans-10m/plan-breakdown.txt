@@ -1,0 +1,37 @@
+Limit  (cost=638518.29..638518.32 rows=11 width=72) (actual time=381.150..382.456 rows=11.00 loops=1)
+  Buffers: shared hit=76 read=369807, temp read=1159 written=1165
+  I/O Timings: shared read=65.894, temp read=0.457 write=3.290
+  ->  Sort  (cost=638518.29..640720.34 rows=880820 width=72) (actual time=381.149..382.454 rows=11.00 loops=1)
+        Sort Key: counts.total DESC, counts.value COLLATE "C"
+        Sort Method: top-N heapsort  Memory: 26kB
+        Buffers: shared hit=76 read=369807, temp read=1159 written=1165
+        I/O Timings: shared read=65.894, temp read=0.457 write=3.290
+        ->  Subquery Scan on counts  (cost=498676.11..618878.51 rows=880820 width=72) (actual time=284.796..382.444 rows=31.00 loops=1)
+              Buffers: shared hit=73 read=369807, temp read=1159 written=1165
+              I/O Timings: shared read=65.894, temp read=0.457 write=3.290
+              ->  GroupAggregate  (cost=498676.11..618878.51 rows=880820 width=40) (actual time=284.796..382.439 rows=31.00 loops=1)
+                    Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                    Buffers: shared hit=73 read=369807, temp read=1159 written=1165
+                    I/O Timings: shared read=65.894, temp read=0.457 write=3.290
+                    ->  Gather Merge  (cost=498676.11..601262.11 rows=880820 width=32) (actual time=282.903..354.772 rows=895933.00 loops=1)
+                          Workers Planned: 2
+                          Workers Launched: 2
+                          Buffers: shared hit=73 read=369807, temp read=1159 written=1165
+                          I/O Timings: shared read=65.894, temp read=0.457 write=3.290
+                          ->  Sort  (cost=497676.08..498593.60 rows=367008 width=32) (actual time=279.832..294.347 rows=298644.33 loops=3)
+                                Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                Sort Method: external merge  Disk: 3328kB
+                                Buffers: shared hit=73 read=369807, temp read=1159 written=1165
+                                I/O Timings: shared read=65.894, temp read=0.457 write=3.290
+                                Worker 0:  Sort Method: external merge  Disk: 2968kB
+                                Worker 1:  Sort Method: external merge  Disk: 2976kB
+                                ->  Parallel Seq Scan on events  (cost=0.00..454973.04 rows=367008 width=32) (actual time=0.063..242.361 rows=298644.33 loops=3)
+                                      Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                      Rows Removed by Filter: 3034689
+                                      Buffers: shared read=369804
+                                      I/O Timings: shared read=65.883
+Planning:
+  Buffers: shared hit=27 read=11
+  I/O Timings: shared read=0.027
+Planning Time: 0.124 ms
+Execution Time: 382.681 ms

@@ -34,14 +34,6 @@ func TestSameSeedGivesTheSameEvents(t *testing.T) {
 	}
 }
 
-func singles(names []string) [][]string {
-	var sets [][]string
-	for _, name := range names {
-		sets = append(sets, []string{name})
-	}
-	return sets
-}
-
 func TestAnswersMatchTheServer(t *testing.T) {
 	ctx := t.Context()
 	url := postgrestest.NewDatabase(t)
@@ -84,17 +76,19 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	if _, err := load(true, "no_such_index"); err == nil {
 		t.Error("an unknown index was accepted")
 	}
-	for _, indexes := range append([][]string{bench.IndexNames(), nil}, singles(bench.IndexNames())...) {
+	for _, indexes := range [][]string{bench.IndexNames(), nil} {
 		d, err := load(true, indexes...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got []string
 		for _, index := range d.Indexes {
-			got = append(got, strings.TrimPrefix(index.Name, "candidate_"))
+			if name, ok := strings.CutPrefix(index.Name, "candidate_"); ok {
+				got = append(got, name)
+			}
 		}
-		if !slices.Equal(got, indexes) {
-			t.Errorf("table has indexes %v, want %v", got, indexes)
+		if !slices.Equal(got, indexes) || len(d.Indexes) != 2+len(indexes) {
+			t.Errorf("table has indexes %+v, want the server's 2 and candidates %v", d.Indexes, indexes)
 		}
 		if d.TableBytes != dataset.TableBytes {
 			t.Errorf("indexes %v changed the table size from %d to %d", indexes, dataset.TableBytes, d.TableBytes)

@@ -1,0 +1,1909 @@
+Pager usage is off.
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+BEGIN
+DROP INDEX
+DROP INDEX
+DROP INDEX
+SET
+#### none | force_custom_plan | trend
+ GroupAggregate  (cost=495350.66..617130.62 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=708 read=369172, temp read=1319 written=1322
+   I/O Timings: shared read=36.494, temp read=1.190 write=2.888
+   ->  Gather Merge  (cost=495350.66..601222.54 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=708 read=369172, temp read=1319 written=1322
+         I/O Timings: shared read=36.494, temp read=1.190 write=2.888
+         ->  Sort  (cost=494350.64..495297.55 rows=378764 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3608kB
+               Buffers: shared hit=708 read=369172, temp read=1319 written=1322
+               I/O Timings: shared read=36.494, temp read=1.190 write=2.888
+               Worker 0:  Sort Method: external merge  Disk: 3424kB
+               Worker 1:  Sort Method: external merge  Disk: 3520kB
+               ->  Parallel Seq Scan on events  (cost=0.00..454076.38 rows=378764 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=632 read=369172
+                     I/O Timings: shared read=36.494
+ Planning:
+   Buffers: shared hit=93 read=3
+   I/O Timings: shared read=0.011
+ Planning Time: 0.204 ms
+ Execution Time: 352.577 ms
+
+ GroupAggregate  (cost=495350.66..617130.62 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=990 read=368890, temp read=1317 written=1320
+   I/O Timings: shared read=53.510, temp read=1.123 write=2.681
+   ->  Gather Merge  (cost=495350.66..601222.54 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=990 read=368890, temp read=1317 written=1320
+         I/O Timings: shared read=53.510, temp read=1.123 write=2.681
+         ->  Sort  (cost=494350.64..495297.55 rows=378764 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3792kB
+               Buffers: shared hit=990 read=368890, temp read=1317 written=1320
+               I/O Timings: shared read=53.510, temp read=1.123 write=2.681
+               Worker 0:  Sort Method: external merge  Disk: 3304kB
+               Worker 1:  Sort Method: external merge  Disk: 3440kB
+               ->  Parallel Seq Scan on events  (cost=0.00..454076.38 rows=378764 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=914 read=368890
+                     I/O Timings: shared read=53.510
+ Planning Time: 0.073 ms
+ Execution Time: 328.377 ms
+
+#### none | force_custom_plan | users
+ GroupAggregate  (cost=582692.78..954161.73 rows=2772850 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=1288 read=368608, temp read=9262 written=9304
+   I/O Timings: shared read=4.419, temp read=10.944 write=26.251
+   ->  Gather Merge  (cost=582692.78..905636.86 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=1288 read=368608, temp read=9262 written=9304
+         I/O Timings: shared read=4.419, temp read=10.944 write=26.251
+         ->  Sort  (cost=581692.76..584581.14 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+               Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+               Sort Method: external merge  Disk: 25432kB
+               Buffers: shared hit=1288 read=368608, temp read=9262 written=9304
+               I/O Timings: shared read=4.419, temp read=10.944 write=26.251
+               Worker 0:  Sort Method: external merge  Disk: 24296kB
+               Worker 1:  Sort Method: external merge  Disk: 24368kB
+               ->  Parallel Seq Scan on events  (cost=0.00..445602.17 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint))
+                     Rows Removed by Filter: 2406593
+                     Buffers: shared hit=1196 read=368608
+                     I/O Timings: shared read=4.419
+ Planning:
+   Buffers: shared hit=13
+ Planning Time: 0.121 ms
+ Execution Time: 1335.218 ms
+
+ GroupAggregate  (cost=582692.78..954161.73 rows=2772850 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=1570 read=368326, temp read=9262 written=9304
+   I/O Timings: shared read=4.495, temp read=9.612 write=19.508
+   ->  Gather Merge  (cost=582692.78..905636.86 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=1570 read=368326, temp read=9262 written=9304
+         I/O Timings: shared read=4.495, temp read=9.612 write=19.508
+         ->  Sort  (cost=581692.76..584581.14 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+               Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+               Sort Method: external merge  Disk: 25480kB
+               Buffers: shared hit=1570 read=368326, temp read=9262 written=9304
+               I/O Timings: shared read=4.495, temp read=9.612 write=19.508
+               Worker 0:  Sort Method: external merge  Disk: 24304kB
+               Worker 1:  Sort Method: external merge  Disk: 24312kB
+               ->  Parallel Seq Scan on events  (cost=0.00..445602.17 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint))
+                     Rows Removed by Filter: 2406593
+                     Buffers: shared hit=1478 read=368326
+                     I/O Timings: shared read=4.495
+ Planning Time: 0.067 ms
+ Execution Time: 1296.829 ms
+
+#### none | force_custom_plan | breakdown
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=1839 read=368044, temp read=1158 written=1164
+   I/O Timings: shared read=99.756, temp read=1.104 write=2.600
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=1839 read=368044, temp read=1158 written=1164
+         I/O Timings: shared read=99.756, temp read=1.104 write=2.600
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=1836 read=368044, temp read=1158 written=1164
+               I/O Timings: shared read=99.756, temp read=1.104 write=2.600
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=1836 read=368044, temp read=1158 written=1164
+                     I/O Timings: shared read=99.756, temp read=1.104 write=2.600
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=1836 read=368044, temp read=1158 written=1164
+                           I/O Timings: shared read=99.756, temp read=1.104 write=2.600
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3136kB
+                                 Buffers: shared hit=1836 read=368044, temp read=1158 written=1164
+                                 I/O Timings: shared read=99.756, temp read=1.104 write=2.600
+                                 Worker 0:  Sort Method: external merge  Disk: 3000kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3128kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=1760 read=368044
+                                       I/O Timings: shared read=99.756
+ Planning:
+   Buffers: shared hit=32 read=2
+   I/O Timings: shared read=0.016
+ Planning Time: 0.186 ms
+ Execution Time: 334.385 ms
+
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=2118 read=367762, temp read=1159 written=1165
+   I/O Timings: shared read=49.184, temp read=1.073 write=2.510
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=2118 read=367762, temp read=1159 written=1165
+         I/O Timings: shared read=49.184, temp read=1.073 write=2.510
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=2118 read=367762, temp read=1159 written=1165
+               I/O Timings: shared read=49.184, temp read=1.073 write=2.510
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=2118 read=367762, temp read=1159 written=1165
+                     I/O Timings: shared read=49.184, temp read=1.073 write=2.510
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=2118 read=367762, temp read=1159 written=1165
+                           I/O Timings: shared read=49.184, temp read=1.073 write=2.510
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3312kB
+                                 Buffers: shared hit=2118 read=367762, temp read=1159 written=1165
+                                 I/O Timings: shared read=49.184, temp read=1.073 write=2.510
+                                 Worker 0:  Sort Method: external merge  Disk: 2888kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3072kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=2042 read=367762
+                                       I/O Timings: shared read=49.184
+ Planning Time: 0.079 ms
+ Execution Time: 340.025 ms
+
+#### none | force_custom_plan | timeline
+ Limit  (cost=454763.59..454775.35 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=2416 read=367480
+   I/O Timings: shared read=67.643
+   ->  Gather Merge  (cost=454763.59..459392.43 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2416 read=367480
+         I/O Timings: shared read=67.643
+         ->  Sort  (cost=453763.57..453804.97 rows=16560 width=238) (actual rows=82.67 loops=3)
+               Sort Key: "timestamp" DESC, uuid DESC
+               Sort Method: top-N heapsort  Memory: 113kB
+               Buffers: shared hit=2416 read=367480
+               I/O Timings: shared read=67.643
+               Worker 0:  Sort Method: top-N heapsort  Memory: 89kB
+               Worker 1:  Sort Method: top-N heapsort  Memory: 85kB
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.47 rows=16560 width=238) (actual rows=11509.67 loops=3)
+                     Filter: (("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (distinct_id = 'user_1'::text))
+                     Rows Removed by Filter: 3321824
+                     Buffers: shared hit=2324 read=367480
+                     I/O Timings: shared read=67.643
+ Planning:
+   Buffers: shared hit=20
+ Planning Time: 0.141 ms
+ Execution Time: 218.049 ms
+
+ Limit  (cost=454763.59..454775.35 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=2698 read=367198
+   I/O Timings: shared read=70.239
+   ->  Gather Merge  (cost=454763.59..459392.43 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2698 read=367198
+         I/O Timings: shared read=70.239
+         ->  Sort  (cost=453763.57..453804.97 rows=16560 width=238) (actual rows=77.33 loops=3)
+               Sort Key: "timestamp" DESC, uuid DESC
+               Sort Method: top-N heapsort  Memory: 111kB
+               Buffers: shared hit=2698 read=367198
+               I/O Timings: shared read=70.239
+               Worker 0:  Sort Method: top-N heapsort  Memory: 89kB
+               Worker 1:  Sort Method: top-N heapsort  Memory: 88kB
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.47 rows=16560 width=238) (actual rows=11509.67 loops=3)
+                     Filter: (("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (distinct_id = 'user_1'::text))
+                     Rows Removed by Filter: 3321824
+                     Buffers: shared hit=2606 read=367198
+                     I/O Timings: shared read=70.239
+ Planning Time: 0.059 ms
+ Execution Time: 270.834 ms
+
+SET
+#### none | force_generic_plan | trend
+ GroupAggregate  (cost=454132.51..454160.38 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=2964 read=366916, temp read=1318 written=1321
+   I/O Timings: shared read=28.469, temp read=1.130 write=2.705
+   ->  Gather Merge  (cost=454132.51..454156.74 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2964 read=366916, temp read=1318 written=1321
+         I/O Timings: shared read=28.469, temp read=1.130 write=2.705
+         ->  Sort  (cost=453132.49..453132.70 rows=87 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3656kB
+               Buffers: shared hit=2964 read=366916, temp read=1318 written=1321
+               I/O Timings: shared read=28.469, temp read=1.130 write=2.705
+               Worker 0:  Sort Method: external merge  Disk: 3408kB
+               Worker 1:  Sort Method: external merge  Disk: 3480kB
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.68 rows=87 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= $3) AND ("timestamp" < $4) AND (project_id = $1) AND (event = $2))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=2888 read=366916
+                     I/O Timings: shared read=28.469
+ Planning Time: 0.065 ms
+ Execution Time: 347.198 ms
+
+ GroupAggregate  (cost=454132.51..454160.38 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=3246 read=366634, temp read=1318 written=1321
+   I/O Timings: shared read=4.850, temp read=1.108 write=2.747
+   ->  Gather Merge  (cost=454132.51..454156.74 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=3246 read=366634, temp read=1318 written=1321
+         I/O Timings: shared read=4.850, temp read=1.108 write=2.747
+         ->  Sort  (cost=453132.49..453132.70 rows=87 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3712kB
+               Buffers: shared hit=3246 read=366634, temp read=1318 written=1321
+               I/O Timings: shared read=4.850, temp read=1.108 write=2.747
+               Worker 0:  Sort Method: external merge  Disk: 3392kB
+               Worker 1:  Sort Method: external merge  Disk: 3440kB
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.68 rows=87 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= $3) AND ("timestamp" < $4) AND (project_id = $1) AND (event = $2))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=3170 read=366634
+                     I/O Timings: shared read=4.850
+ Planning Time: 0.011 ms
+ Execution Time: 335.213 ms
+
+#### none | force_generic_plan | users
+ GroupAggregate  (cost=443768.64..444103.56 rows=2500 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=3544 read=366352, temp read=9262 written=9304
+   I/O Timings: shared read=4.661, temp read=9.307 write=19.776
+   ->  Gather Merge  (cost=443768.64..444059.81 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=3544 read=366352, temp read=9262 written=9304
+         I/O Timings: shared read=4.661, temp read=9.307 write=19.776
+         ->  Sort  (cost=442768.62..442771.22 rows=1042 width=16) (actual rows=926740.67 loops=3)
+               Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+               Sort Method: external merge  Disk: 25336kB
+               Buffers: shared hit=3544 read=366352, temp read=9262 written=9304
+               I/O Timings: shared read=4.661, temp read=9.307 write=19.776
+               Worker 0:  Sort Method: external merge  Disk: 24376kB
+               Worker 1:  Sort Method: external merge  Disk: 24384kB
+               ->  Parallel Seq Scan on events  (cost=0.00..442716.39 rows=1042 width=16) (actual rows=926740.67 loops=3)
+                     Filter: (("timestamp" >= $2) AND ("timestamp" < $3) AND (project_id = $1))
+                     Rows Removed by Filter: 2406593
+                     Buffers: shared hit=3452 read=366352
+                     I/O Timings: shared read=4.661
+ Planning Time: 0.058 ms
+ Execution Time: 1340.594 ms
+
+ GroupAggregate  (cost=443768.64..444103.56 rows=2500 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=3826 read=366070, temp read=9262 written=9304
+   I/O Timings: shared read=4.873, temp read=10.818 write=19.698
+   ->  Gather Merge  (cost=443768.64..444059.81 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=3826 read=366070, temp read=9262 written=9304
+         I/O Timings: shared read=4.873, temp read=10.818 write=19.698
+         ->  Sort  (cost=442768.62..442771.22 rows=1042 width=16) (actual rows=926740.67 loops=3)
+               Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+               Sort Method: external merge  Disk: 25480kB
+               Buffers: shared hit=3826 read=366070, temp read=9262 written=9304
+               I/O Timings: shared read=4.873, temp read=10.818 write=19.698
+               Worker 0:  Sort Method: external merge  Disk: 24312kB
+               Worker 1:  Sort Method: external merge  Disk: 24304kB
+               ->  Parallel Seq Scan on events  (cost=0.00..442716.39 rows=1042 width=16) (actual rows=926740.67 loops=3)
+                     Filter: (("timestamp" >= $2) AND ("timestamp" < $3) AND (project_id = $1))
+                     Rows Removed by Filter: 2406593
+                     Buffers: shared hit=3734 read=366070
+                     I/O Timings: shared read=4.873
+ Planning Time: 0.014 ms
+ Execution Time: 1374.338 ms
+
+#### none | force_generic_plan | breakdown
+ Limit  (cost=454169.12..454169.17 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=4092 read=365788, temp read=1158 written=1164
+   I/O Timings: shared read=111.961, temp read=1.367 write=2.672
+   ->  Sort  (cost=454169.12..454169.64 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=4092 read=365788, temp read=1158 written=1164
+         I/O Timings: shared read=111.961, temp read=1.367 write=2.672
+         ->  Subquery Scan on counts  (cost=454132.73..454161.11 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=4092 read=365788, temp read=1158 written=1164
+               I/O Timings: shared read=111.961, temp read=1.367 write=2.672
+               ->  GroupAggregate  (cost=454132.73..454161.11 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                     Buffers: shared hit=4092 read=365788, temp read=1158 written=1164
+                     I/O Timings: shared read=111.961, temp read=1.367 write=2.672
+                     ->  Gather Merge  (cost=454132.73..454156.95 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=4092 read=365788, temp read=1158 written=1164
+                           I/O Timings: shared read=111.961, temp read=1.367 write=2.672
+                           ->  Sort  (cost=453132.70..453132.92 rows=87 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                                 Sort Method: external merge  Disk: 3224kB
+                                 Buffers: shared hit=4092 read=365788, temp read=1158 written=1164
+                                 I/O Timings: shared read=111.961, temp read=1.367 write=2.672
+                                 Worker 0:  Sort Method: external merge  Disk: 3008kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3032kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..453129.90 rows=87 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= $3) AND ("timestamp" < $4) AND (project_id = $1) AND (event = $2))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=4016 read=365788
+                                       I/O Timings: shared read=111.961
+ Planning Time: 0.097 ms
+ Execution Time: 374.692 ms
+
+ Limit  (cost=454169.12..454169.17 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=4374 read=365506, temp read=1158 written=1164
+   I/O Timings: shared read=69.919, temp read=15.652 write=2.452
+   ->  Sort  (cost=454169.12..454169.64 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=4374 read=365506, temp read=1158 written=1164
+         I/O Timings: shared read=69.919, temp read=15.652 write=2.452
+         ->  Subquery Scan on counts  (cost=454132.73..454161.11 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=4374 read=365506, temp read=1158 written=1164
+               I/O Timings: shared read=69.919, temp read=15.652 write=2.452
+               ->  GroupAggregate  (cost=454132.73..454161.11 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                     Buffers: shared hit=4374 read=365506, temp read=1158 written=1164
+                     I/O Timings: shared read=69.919, temp read=15.652 write=2.452
+                     ->  Gather Merge  (cost=454132.73..454156.95 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=4374 read=365506, temp read=1158 written=1164
+                           I/O Timings: shared read=69.919, temp read=15.652 write=2.452
+                           ->  Sort  (cost=453132.70..453132.92 rows=87 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                                 Sort Method: external merge  Disk: 3256kB
+                                 Buffers: shared hit=4374 read=365506, temp read=1158 written=1164
+                                 I/O Timings: shared read=69.919, temp read=15.652 write=2.452
+                                 Worker 0:  Sort Method: external merge  Disk: 2912kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3096kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..453129.90 rows=87 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= $3) AND ("timestamp" < $4) AND (project_id = $1) AND (event = $2))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=4298 read=365506
+                                       I/O Timings: shared read=69.919
+ Planning Time: 0.016 ms
+ Execution Time: 365.823 ms
+
+#### none | force_generic_plan | timeline
+ Limit  (cost=454129.58..454129.58 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=4580 read=365224
+   I/O Timings: shared read=5.625
+   ->  Sort  (cost=454129.58..454129.58 rows=1 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 111kB
+         Buffers: shared hit=4580 read=365224
+         I/O Timings: shared read=5.625
+         ->  Gather  (cost=1000.00..454129.57 rows=1 width=238) (actual rows=34529.00 loops=1)
+               Workers Planned: 2
+               Workers Launched: 2
+               Buffers: shared hit=4580 read=365224
+               I/O Timings: shared read=5.625
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.47 rows=1 width=238) (actual rows=11509.67 loops=3)
+                     Filter: (("timestamp" > $3) AND ("timestamp" < $4) AND (project_id = $1) AND (distinct_id = $2))
+                     Rows Removed by Filter: 3321824
+                     Buffers: shared hit=4580 read=365224
+                     I/O Timings: shared read=5.625
+ Planning Time: 0.060 ms
+ Execution Time: 274.002 ms
+
+ Limit  (cost=454129.58..454129.58 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=4862 read=364942
+   I/O Timings: shared read=69.600
+   ->  Sort  (cost=454129.58..454129.58 rows=1 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 110kB
+         Buffers: shared hit=4862 read=364942
+         I/O Timings: shared read=69.600
+         ->  Gather  (cost=1000.00..454129.57 rows=1 width=238) (actual rows=34529.00 loops=1)
+               Workers Planned: 2
+               Workers Launched: 2
+               Buffers: shared hit=4862 read=364942
+               I/O Timings: shared read=69.600
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.47 rows=1 width=238) (actual rows=11509.67 loops=3)
+                     Filter: (("timestamp" > $3) AND ("timestamp" < $4) AND (project_id = $1) AND (distinct_id = $2))
+                     Rows Removed by Filter: 3321824
+                     Buffers: shared hit=4862 read=364942
+                     I/O Timings: shared read=69.600
+ Planning Time: 0.017 ms
+ Execution Time: 288.719 ms
+
+ROLLBACK
+BEGIN
+DROP INDEX
+DROP INDEX
+SET
+#### trend | force_custom_plan | trend
+ GroupAggregate  (cost=168301.24..186481.90 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=34 read=9719 written=130, temp read=1318 written=1323
+   I/O Timings: shared read=21.176 write=0.233, temp read=1.059 write=2.378
+   ->  Sort  (cost=168301.24..170573.82 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=34 read=9719 written=130, temp read=1318 written=1323
+         I/O Timings: shared read=21.176 write=0.233, temp read=1.059 write=2.378
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..65905.86 rows=909033 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = '1'::bigint) AND (event = 'page_viewed'::text) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=34 read=9719 written=130
+               I/O Timings: shared read=21.176 write=0.233
+ Planning:
+   Buffers: shared hit=34
+ Planning Time: 0.113 ms
+ Execution Time: 191.978 ms
+
+ GroupAggregate  (cost=168301.24..186481.90 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=9752 read=1, temp read=1318 written=1323
+   I/O Timings: shared read=0.007, temp read=1.072 write=2.177
+   ->  Sort  (cost=168301.24..170573.82 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=9752 read=1, temp read=1318 written=1323
+         I/O Timings: shared read=0.007, temp read=1.072 write=2.177
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..65905.86 rows=909033 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = '1'::bigint) AND (event = 'page_viewed'::text) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=9752 read=1
+               I/O Timings: shared read=0.007
+ Planning Time: 0.063 ms
+ Execution Time: 175.462 ms
+
+#### trend | force_custom_plan | users
+ GroupAggregate  (cost=582692.78..954161.73 rows=2772850 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=882 read=369014, temp read=9261 written=9303
+   I/O Timings: shared read=5.088, temp read=9.539 write=19.648
+   ->  Gather Merge  (cost=582692.78..905636.86 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=882 read=369014, temp read=9261 written=9303
+         I/O Timings: shared read=5.088, temp read=9.539 write=19.648
+         ->  Sort  (cost=581692.76..584581.14 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+               Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+               Sort Method: external merge  Disk: 25480kB
+               Buffers: shared hit=882 read=369014, temp read=9261 written=9303
+               I/O Timings: shared read=5.088, temp read=9.539 write=19.648
+               Worker 0:  Sort Method: external merge  Disk: 24312kB
+               Worker 1:  Sort Method: external merge  Disk: 24296kB
+               ->  Parallel Seq Scan on events  (cost=0.00..445602.17 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint))
+                     Rows Removed by Filter: 2406593
+                     Buffers: shared hit=790 read=369014
+                     I/O Timings: shared read=5.088
+ Planning Time: 0.096 ms
+ Execution Time: 1316.180 ms
+
+ GroupAggregate  (cost=582692.78..954161.73 rows=2772850 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=1164 read=368732, temp read=9262 written=9304
+   I/O Timings: shared read=4.404, temp read=9.310 write=18.468
+   ->  Gather Merge  (cost=582692.78..905636.86 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=1164 read=368732, temp read=9262 written=9304
+         I/O Timings: shared read=4.404, temp read=9.310 write=18.468
+         ->  Sort  (cost=581692.76..584581.14 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+               Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+               Sort Method: external merge  Disk: 25472kB
+               Buffers: shared hit=1164 read=368732, temp read=9262 written=9304
+               I/O Timings: shared read=4.404, temp read=9.310 write=18.468
+               Worker 0:  Sort Method: external merge  Disk: 24312kB
+               Worker 1:  Sort Method: external merge  Disk: 24312kB
+               ->  Parallel Seq Scan on events  (cost=0.00..445602.17 rows=1155354 width=16) (actual rows=926740.67 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint))
+                     Rows Removed by Filter: 2406593
+                     Buffers: shared hit=1072 read=368732
+                     I/O Timings: shared read=4.404
+ Planning Time: 0.070 ms
+ Execution Time: 1318.162 ms
+
+#### trend | force_custom_plan | breakdown
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=1430 read=368450, temp read=1158 written=1164
+   I/O Timings: shared read=29.103, temp read=1.076 write=2.541
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=1430 read=368450, temp read=1158 written=1164
+         I/O Timings: shared read=29.103, temp read=1.076 write=2.541
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=1430 read=368450, temp read=1158 written=1164
+               I/O Timings: shared read=29.103, temp read=1.076 write=2.541
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=1430 read=368450, temp read=1158 written=1164
+                     I/O Timings: shared read=29.103, temp read=1.076 write=2.541
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=1430 read=368450, temp read=1158 written=1164
+                           I/O Timings: shared read=29.103, temp read=1.076 write=2.541
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3280kB
+                                 Buffers: shared hit=1430 read=368450, temp read=1158 written=1164
+                                 I/O Timings: shared read=29.103, temp read=1.076 write=2.541
+                                 Worker 0:  Sort Method: external merge  Disk: 3008kB
+                                 Worker 1:  Sort Method: external merge  Disk: 2976kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=1354 read=368450
+                                       I/O Timings: shared read=29.103
+ Planning Time: 0.121 ms
+ Execution Time: 316.462 ms
+
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=1712 read=368168, temp read=1158 written=1164
+   I/O Timings: shared read=28.122, temp read=1.087 write=2.559
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=1712 read=368168, temp read=1158 written=1164
+         I/O Timings: shared read=28.122, temp read=1.087 write=2.559
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=1712 read=368168, temp read=1158 written=1164
+               I/O Timings: shared read=28.122, temp read=1.087 write=2.559
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=1712 read=368168, temp read=1158 written=1164
+                     I/O Timings: shared read=28.122, temp read=1.087 write=2.559
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=1712 read=368168, temp read=1158 written=1164
+                           I/O Timings: shared read=28.122, temp read=1.087 write=2.559
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3248kB
+                                 Buffers: shared hit=1712 read=368168, temp read=1158 written=1164
+                                 I/O Timings: shared read=28.122, temp read=1.087 write=2.559
+                                 Worker 0:  Sort Method: external merge  Disk: 3080kB
+                                 Worker 1:  Sort Method: external merge  Disk: 2936kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=1636 read=368168
+                                       I/O Timings: shared read=28.122
+ Planning Time: 0.091 ms
+ Execution Time: 342.101 ms
+
+#### trend | force_custom_plan | timeline
+ Limit  (cost=454763.59..454775.35 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=2011 read=367885
+   I/O Timings: shared read=104.346
+   ->  Gather Merge  (cost=454763.59..459392.43 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2011 read=367885
+         I/O Timings: shared read=104.346
+         ->  Sort  (cost=453763.57..453804.97 rows=16560 width=238) (actual rows=76.00 loops=3)
+               Sort Key: "timestamp" DESC, uuid DESC
+               Sort Method: top-N heapsort  Memory: 107kB
+               Buffers: shared hit=2011 read=367885
+               I/O Timings: shared read=104.346
+               Worker 0:  Sort Method: top-N heapsort  Memory: 110kB
+               Worker 1:  Sort Method: top-N heapsort  Memory: 109kB
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.47 rows=16560 width=238) (actual rows=11509.67 loops=3)
+                     Filter: (("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (distinct_id = 'user_1'::text))
+                     Rows Removed by Filter: 3321824
+                     Buffers: shared hit=1919 read=367885
+                     I/O Timings: shared read=104.346
+ Planning Time: 0.068 ms
+ Execution Time: 256.366 ms
+
+ Limit  (cost=454763.59..454775.35 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=2293 read=367603
+   I/O Timings: shared read=181.768
+   ->  Gather Merge  (cost=454763.59..459392.43 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2293 read=367603
+         I/O Timings: shared read=181.768
+         ->  Sort  (cost=453763.57..453804.97 rows=16560 width=238) (actual rows=80.33 loops=3)
+               Sort Key: "timestamp" DESC, uuid DESC
+               Sort Method: top-N heapsort  Memory: 109kB
+               Buffers: shared hit=2293 read=367603
+               I/O Timings: shared read=181.768
+               Worker 0:  Sort Method: top-N heapsort  Memory: 108kB
+               Worker 1:  Sort Method: top-N heapsort  Memory: 110kB
+               ->  Parallel Seq Scan on events  (cost=0.00..453129.47 rows=16560 width=238) (actual rows=11509.67 loops=3)
+                     Filter: (("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (distinct_id = 'user_1'::text))
+                     Rows Removed by Filter: 3321824
+                     Buffers: shared hit=2201 read=367603
+                     I/O Timings: shared read=181.768
+ Planning Time: 0.069 ms
+ Execution Time: 275.459 ms
+
+SET
+#### trend | force_generic_plan | trend
+ GroupAggregate  (cost=30.29..34.45 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=9753, temp read=1318 written=1323
+   I/O Timings: temp read=0.969 write=2.542
+   ->  Sort  (cost=30.29..30.81 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=9753, temp read=1318 written=1323
+         I/O Timings: temp read=0.969 write=2.542
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..22.28 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=9753
+ Planning Time: 0.068 ms
+ Execution Time: 174.219 ms
+
+ GroupAggregate  (cost=30.29..34.45 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=9753, temp read=1318 written=1323
+   I/O Timings: temp read=1.031 write=2.217
+   ->  Sort  (cost=30.29..30.81 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=9753, temp read=1318 written=1323
+         I/O Timings: temp read=1.031 write=2.217
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..22.28 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=9753
+ Planning Time: 0.012 ms
+ Execution Time: 183.591 ms
+
+#### trend | force_generic_plan | users
+ GroupAggregate  (cost=9740.50..9790.50 rows=2500 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=14 read=400609 written=25, temp read=18475 written=18517
+   I/O Timings: shared read=58.585 write=0.109, temp read=16.833 write=25.197
+   ->  Sort  (cost=9740.50..9746.75 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73912kB
+         Buffers: shared hit=14 read=400609 written=25, temp read=18475 written=18517
+         I/O Timings: shared read=58.585 write=0.109, temp read=16.833 write=25.197
+         ->  Bitmap Heap Scan on events  (cost=195.10..9599.40 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+               Rows Removed by Index Recheck: 6374806
+               Heap Blocks: exact=40183 lossy=329533
+               Buffers: shared hit=14 read=400609 written=25
+               I/O Timings: shared read=58.585 write=0.109
+               ->  Bitmap Index Scan on candidate_trend  (cost=0.00..194.48 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+                     Index Searches: 1
+                     Buffers: shared hit=14 read=30893 written=22
+                     I/O Timings: shared read=54.078 write=0.070
+ Planning Time: 0.073 ms
+ Execution Time: 3268.240 ms
+
+ GroupAggregate  (cost=9740.50..9790.50 rows=2500 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared read=400621, temp read=18475 written=18517
+   I/O Timings: shared read=50.645, temp read=15.938 write=23.487
+   ->  Sort  (cost=9740.50..9746.75 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73912kB
+         Buffers: shared read=400621, temp read=18475 written=18517
+         I/O Timings: shared read=50.645, temp read=15.938 write=23.487
+         ->  Bitmap Heap Scan on events  (cost=195.10..9599.40 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+               Rows Removed by Index Recheck: 6374806
+               Heap Blocks: exact=40183 lossy=329533
+               Buffers: shared read=400621
+               I/O Timings: shared read=50.645
+               ->  Bitmap Index Scan on candidate_trend  (cost=0.00..194.48 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+                     Index Searches: 1
+                     Buffers: shared read=30905
+                     I/O Timings: shared read=46.059
+ Planning Time: 0.015 ms
+ Execution Time: 3194.107 ms
+
+#### trend | force_generic_plan | breakdown
+ Limit  (cost=855.28..855.33 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=350376
+   I/O Timings: shared read=376.184
+   ->  Sort  (cost=855.28..855.80 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=350376
+         I/O Timings: shared read=376.184
+         ->  Subquery Scan on counts  (cost=844.15..847.27 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=350376
+               I/O Timings: shared read=376.184
+               ->  HashAggregate  (cost=844.15..847.27 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: COALESCE(NULLIF((events.properties ->> $5), ''::text), $6)
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared read=350376
+                     I/O Timings: shared read=376.184
+                     ->  Index Scan using candidate_trend on events  (cost=0.56..843.11 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                           Index Searches: 1
+                           Buffers: shared read=350376
+                           I/O Timings: shared read=376.184
+ Planning Time: 0.090 ms
+ Execution Time: 529.310 ms
+
+ Limit  (cost=855.28..855.33 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=350376
+   I/O Timings: shared read=376.725
+   ->  Sort  (cost=855.28..855.80 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=350376
+         I/O Timings: shared read=376.725
+         ->  Subquery Scan on counts  (cost=844.15..847.27 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=350376
+               I/O Timings: shared read=376.725
+               ->  HashAggregate  (cost=844.15..847.27 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: COALESCE(NULLIF((events.properties ->> $5), ''::text), $6)
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared read=350376
+                     I/O Timings: shared read=376.725
+                     ->  Index Scan using candidate_trend on events  (cost=0.56..843.11 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                           Index Searches: 1
+                           Buffers: shared read=350376
+                           I/O Timings: shared read=376.725
+ Planning Time: 0.014 ms
+ Execution Time: 531.206 ms
+
+#### trend | force_generic_plan | timeline
+ Limit  (cost=9598.79..9598.79 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared read=400621
+   I/O Timings: shared read=48.638
+   ->  Sort  (cost=9598.79..9598.79 rows=1 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 109kB
+         Buffers: shared read=400621
+         I/O Timings: shared read=48.638
+         ->  Bitmap Heap Scan on events  (cost=194.48..9598.78 rows=1 width=238) (actual rows=34529.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" > $3) AND ("timestamp" < $4))
+               Rows Removed by Index Recheck: 6374806
+               Filter: (distinct_id = $2)
+               Rows Removed by Filter: 2745693
+               Heap Blocks: exact=40183 lossy=329533
+               Buffers: shared read=400621
+               I/O Timings: shared read=48.638
+               ->  Bitmap Index Scan on candidate_trend  (cost=0.00..194.48 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" > $3) AND ("timestamp" < $4))
+                     Index Searches: 1
+                     Buffers: shared read=30905
+                     I/O Timings: shared read=44.104
+ Planning Time: 0.060 ms
+ Execution Time: 644.521 ms
+
+ Limit  (cost=9598.79..9598.79 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared read=400621
+   I/O Timings: shared read=48.988
+   ->  Sort  (cost=9598.79..9598.79 rows=1 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 109kB
+         Buffers: shared read=400621
+         I/O Timings: shared read=48.988
+         ->  Bitmap Heap Scan on events  (cost=194.48..9598.78 rows=1 width=238) (actual rows=34529.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" > $3) AND ("timestamp" < $4))
+               Rows Removed by Index Recheck: 6374806
+               Filter: (distinct_id = $2)
+               Rows Removed by Filter: 2745693
+               Heap Blocks: exact=40183 lossy=329533
+               Buffers: shared read=400621
+               I/O Timings: shared read=48.988
+               ->  Bitmap Index Scan on candidate_trend  (cost=0.00..194.48 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" > $3) AND ("timestamp" < $4))
+                     Index Searches: 1
+                     Buffers: shared read=30905
+                     I/O Timings: shared read=44.500
+ Planning Time: 0.017 ms
+ Execution Time: 638.080 ms
+
+ROLLBACK
+BEGIN
+DROP INDEX
+DROP INDEX
+SET
+#### unique_users_sorted | force_custom_plan | trend
+ GroupAggregate  (cost=495350.66..617130.62 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=15998 read=353882, temp read=1318 written=1321
+   I/O Timings: shared read=44.511, temp read=1.112 write=2.783
+   ->  Gather Merge  (cost=495350.66..601222.54 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=15998 read=353882, temp read=1318 written=1321
+         I/O Timings: shared read=44.511, temp read=1.112 write=2.783
+         ->  Sort  (cost=494350.64..495297.55 rows=378764 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3680kB
+               Buffers: shared hit=15998 read=353882, temp read=1318 written=1321
+               I/O Timings: shared read=44.511, temp read=1.112 write=2.783
+               Worker 0:  Sort Method: external merge  Disk: 3376kB
+               Worker 1:  Sort Method: external merge  Disk: 3488kB
+               ->  Parallel Seq Scan on events  (cost=0.00..454076.38 rows=378764 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=15924 read=353880
+                     I/O Timings: shared read=44.502
+ Planning:
+   Buffers: shared hit=35 read=5 dirtied=1
+   I/O Timings: shared read=0.013
+ Planning Time: 0.137 ms
+ Execution Time: 312.122 ms
+
+ GroupAggregate  (cost=495350.66..617130.62 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=16004 read=353876, temp read=1318 written=1321
+   I/O Timings: shared read=39.381, temp read=1.137 write=2.777
+   ->  Gather Merge  (cost=495350.66..601222.54 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=16004 read=353876, temp read=1318 written=1321
+         I/O Timings: shared read=39.381, temp read=1.137 write=2.777
+         ->  Sort  (cost=494350.64..495297.55 rows=378764 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3744kB
+               Buffers: shared hit=16004 read=353876, temp read=1318 written=1321
+               I/O Timings: shared read=39.381, temp read=1.137 write=2.777
+               Worker 0:  Sort Method: external merge  Disk: 3312kB
+               Worker 1:  Sort Method: external merge  Disk: 3488kB
+               ->  Parallel Seq Scan on events  (cost=0.00..454076.38 rows=378764 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=15928 read=353876
+                     I/O Timings: shared read=39.381
+ Planning Time: 0.067 ms
+ Execution Time: 309.928 ms
+
+#### unique_users_sorted | force_custom_plan | users
+ GroupAggregate  (cost=0.56..186280.11 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=263625 read=26750
+   I/O Timings: shared read=46.057
+   ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..172415.70 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=263625 read=26750
+         I/O Timings: shared read=46.057
+ Planning Time: 0.094 ms
+ Execution Time: 208.954 ms
+
+ GroupAggregate  (cost=0.56..186280.11 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=263634 read=26738 written=3
+   I/O Timings: shared read=37.734 write=0.031
+   ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..172415.70 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=263634 read=26738 written=3
+         I/O Timings: shared read=37.734 write=0.031
+ Planning Time: 0.074 ms
+ Execution Time: 198.090 ms
+
+#### unique_users_sorted | force_custom_plan | breakdown
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=70 read=369810, temp read=1159 written=1165
+   I/O Timings: shared read=35.733, temp read=1.051 write=2.571
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=70 read=369810, temp read=1159 written=1165
+         I/O Timings: shared read=35.733, temp read=1.051 write=2.571
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=70 read=369810, temp read=1159 written=1165
+               I/O Timings: shared read=35.733, temp read=1.051 write=2.571
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=70 read=369810, temp read=1159 written=1165
+                     I/O Timings: shared read=35.733, temp read=1.051 write=2.571
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=70 read=369810, temp read=1159 written=1165
+                           I/O Timings: shared read=35.733, temp read=1.051 write=2.571
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3216kB
+                                 Buffers: shared hit=70 read=369810, temp read=1159 written=1165
+                                 I/O Timings: shared read=35.733, temp read=1.051 write=2.571
+                                 Worker 0:  Sort Method: external merge  Disk: 3032kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3024kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared read=369804
+                                       I/O Timings: shared read=35.670
+ Planning Time: 0.107 ms
+ Execution Time: 320.367 ms
+
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=359 read=369521, temp read=1159 written=1165
+   I/O Timings: shared read=4.771, temp read=1.049 write=2.535
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=359 read=369521, temp read=1159 written=1165
+         I/O Timings: shared read=4.771, temp read=1.049 write=2.535
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=359 read=369521, temp read=1159 written=1165
+               I/O Timings: shared read=4.771, temp read=1.049 write=2.535
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=359 read=369521, temp read=1159 written=1165
+                     I/O Timings: shared read=4.771, temp read=1.049 write=2.535
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=359 read=369521, temp read=1159 written=1165
+                           I/O Timings: shared read=4.771, temp read=1.049 write=2.535
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3168kB
+                                 Buffers: shared hit=359 read=369521, temp read=1159 written=1165
+                                 I/O Timings: shared read=4.771, temp read=1.049 write=2.535
+                                 Worker 0:  Sort Method: external merge  Disk: 3040kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3064kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=283 read=369521
+                                       I/O Timings: shared read=4.771
+ Planning Time: 0.078 ms
+ Execution Time: 311.705 ms
+
+#### unique_users_sorted | force_custom_plan | timeline
+ Limit  (cost=119177.16..119177.41 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=235 read=33179
+   I/O Timings: shared read=3.035
+   ->  Sort  (cost=119177.16..119276.52 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 109kB
+         Buffers: shared hit=235 read=33179
+         I/O Timings: shared read=3.035
+         ->  Bitmap Heap Scan on events  (cost=2125.97..117655.32 rows=39744 width=238) (actual rows=34529.00 loops=1)
+               Recheck Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Blocks: exact=32985
+               Buffers: shared hit=235 read=33179
+               I/O Timings: shared read=3.035
+               ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..2116.03 rows=39744 width=0) (actual rows=34529.00 loops=1)
+                     Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+                     Index Searches: 14
+                     Buffers: shared hit=235 read=194
+                     I/O Timings: shared read=0.422
+ Planning Time: 0.083 ms
+ Execution Time: 144.471 ms
+
+ Limit  (cost=119177.16..119177.41 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=28 read=33386
+   I/O Timings: shared read=3.411
+   ->  Sort  (cost=119177.16..119276.52 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 109kB
+         Buffers: shared hit=28 read=33386
+         I/O Timings: shared read=3.411
+         ->  Bitmap Heap Scan on events  (cost=2125.97..117655.32 rows=39744 width=238) (actual rows=34529.00 loops=1)
+               Recheck Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Blocks: exact=32985
+               Buffers: shared hit=28 read=33386
+               I/O Timings: shared read=3.411
+               ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..2116.03 rows=39744 width=0) (actual rows=34529.00 loops=1)
+                     Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+                     Index Searches: 14
+                     Buffers: shared hit=28 read=401
+                     I/O Timings: shared read=0.710
+ Planning Time: 0.068 ms
+ Execution Time: 145.179 ms
+
+SET
+#### unique_users_sorted | force_generic_plan | trend
+ GroupAggregate  (cost=34226.85..34231.01 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=2 read=396452, temp read=1318 written=1323
+   I/O Timings: shared read=40.958, temp read=1.103 write=2.312
+   ->  Sort  (cost=34226.85..34227.37 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=2 read=396452, temp read=1318 written=1323
+         I/O Timings: shared read=40.958, temp read=1.103 write=2.312
+         ->  Bitmap Heap Scan on events  (cost=24814.02..34218.84 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Rows Removed by Index Recheck: 6428795
+               Filter: (event = $2)
+               Rows Removed by Filter: 1884289
+               Heap Blocks: exact=40088 lossy=329628
+               Buffers: shared hit=2 read=396452
+               I/O Timings: shared read=40.958
+               ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..24813.97 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                     Index Searches: 1
+                     Buffers: shared hit=2 read=26736
+                     I/O Timings: shared read=37.548
+ Planning Time: 0.067 ms
+ Execution Time: 811.470 ms
+
+ GroupAggregate  (cost=34226.85..34231.01 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared read=396454, temp read=1318 written=1323
+   I/O Timings: shared read=40.586, temp read=1.094 write=2.326
+   ->  Sort  (cost=34226.85..34227.37 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared read=396454, temp read=1318 written=1323
+         I/O Timings: shared read=40.586, temp read=1.094 write=2.326
+         ->  Bitmap Heap Scan on events  (cost=24814.02..34218.84 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Rows Removed by Index Recheck: 6428795
+               Filter: (event = $2)
+               Rows Removed by Filter: 1884289
+               Heap Blocks: exact=40088 lossy=329628
+               Buffers: shared read=396454
+               I/O Timings: shared read=40.586
+               ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..24813.97 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                     Index Searches: 1
+                     Buffers: shared read=26738
+                     I/O Timings: shared read=37.119
+ Planning Time: 0.012 ms
+ Execution Time: 811.701 ms
+
+#### unique_users_sorted | force_generic_plan | users
+ GroupAggregate  (cost=0.56..24861.89 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=263622 read=26750
+   I/O Timings: shared read=39.740
+   ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..24849.22 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=263622 read=26750
+         I/O Timings: shared read=39.740
+ Planning Time: 0.067 ms
+ Execution Time: 207.691 ms
+
+ GroupAggregate  (cost=0.56..24861.89 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=263634 read=26738
+   I/O Timings: shared read=38.120
+   ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..24849.22 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=263634 read=26738
+         I/O Timings: shared read=38.120
+ Planning Time: 0.013 ms
+ Execution Time: 199.830 ms
+
+#### unique_users_sorted | force_generic_plan | breakdown
+ Limit  (cost=34240.06..34240.11 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=396454, temp read=1157 written=1164
+   I/O Timings: shared read=40.712, temp read=0.965 write=2.153
+   ->  Sort  (cost=34240.06..34240.58 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=396454, temp read=1157 written=1164
+         I/O Timings: shared read=40.712, temp read=0.965 write=2.153
+         ->  Subquery Scan on counts  (cost=34227.37..34232.05 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=396454, temp read=1157 written=1164
+               I/O Timings: shared read=40.712, temp read=0.965 write=2.153
+               ->  GroupAggregate  (cost=34227.37..34232.05 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                     Buffers: shared read=396454, temp read=1157 written=1164
+                     I/O Timings: shared read=40.712, temp read=0.965 write=2.153
+                     ->  Sort  (cost=34227.37..34227.89 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Sort Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                           Sort Method: external merge  Disk: 9256kB
+                           Buffers: shared read=396454, temp read=1157 written=1164
+                           I/O Timings: shared read=40.712, temp read=0.965 write=2.153
+                           ->  Bitmap Heap Scan on events  (cost=24814.02..34219.36 rows=208 width=32) (actual rows=895933.00 loops=1)
+                                 Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                 Rows Removed by Index Recheck: 6428795
+                                 Filter: (event = $2)
+                                 Rows Removed by Filter: 1884289
+                                 Heap Blocks: exact=40088 lossy=329628
+                                 Buffers: shared read=396454
+                                 I/O Timings: shared read=40.712
+                                 ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..24813.97 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                                       Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                       Index Searches: 1
+                                       Buffers: shared read=26738
+                                       I/O Timings: shared read=37.153
+ Planning Time: 0.082 ms
+ Execution Time: 803.161 ms
+
+ Limit  (cost=34240.06..34240.11 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=396454, temp read=1157 written=1164
+   I/O Timings: shared read=40.952, temp read=0.988 write=2.216
+   ->  Sort  (cost=34240.06..34240.58 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=396454, temp read=1157 written=1164
+         I/O Timings: shared read=40.952, temp read=0.988 write=2.216
+         ->  Subquery Scan on counts  (cost=34227.37..34232.05 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=396454, temp read=1157 written=1164
+               I/O Timings: shared read=40.952, temp read=0.988 write=2.216
+               ->  GroupAggregate  (cost=34227.37..34232.05 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                     Buffers: shared read=396454, temp read=1157 written=1164
+                     I/O Timings: shared read=40.952, temp read=0.988 write=2.216
+                     ->  Sort  (cost=34227.37..34227.89 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Sort Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                           Sort Method: external merge  Disk: 9256kB
+                           Buffers: shared read=396454, temp read=1157 written=1164
+                           I/O Timings: shared read=40.952, temp read=0.988 write=2.216
+                           ->  Bitmap Heap Scan on events  (cost=24814.02..34219.36 rows=208 width=32) (actual rows=895933.00 loops=1)
+                                 Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                 Rows Removed by Index Recheck: 6428795
+                                 Filter: (event = $2)
+                                 Rows Removed by Filter: 1884289
+                                 Heap Blocks: exact=40088 lossy=329628
+                                 Buffers: shared read=396454
+                                 I/O Timings: shared read=40.952
+                                 ->  Bitmap Index Scan on candidate_unique_users_sorted  (cost=0.00..24813.97 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                                       Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                       Index Searches: 1
+                                       Buffers: shared read=26738
+                                       I/O Timings: shared read=37.469
+ Planning Time: 0.016 ms
+ Execution Time: 797.498 ms
+
+#### unique_users_sorted | force_generic_plan | timeline
+ Limit  (cost=68.07..68.08 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=25 read=33389
+   I/O Timings: shared read=43.710
+   ->  Sort  (cost=68.07..68.08 rows=1 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 109kB
+         Buffers: shared hit=25 read=33389
+         I/O Timings: shared read=43.710
+         ->  Index Scan using candidate_unique_users_sorted on events  (cost=0.56..68.06 rows=1 width=238) (actual rows=34529.00 loops=1)
+               Index Cond: ((project_id = $1) AND (distinct_id = $2) AND ("timestamp" > $3) AND ("timestamp" < $4))
+               Index Searches: 14
+               Buffers: shared hit=25 read=33389
+               I/O Timings: shared read=43.710
+ Planning Time: 0.064 ms
+ Execution Time: 53.736 ms
+
+ Limit  (cost=68.07..68.08 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=28 read=33386
+   I/O Timings: shared read=40.992
+   ->  Sort  (cost=68.07..68.08 rows=1 width=238) (actual rows=101.00 loops=1)
+         Sort Key: "timestamp" DESC, uuid DESC
+         Sort Method: top-N heapsort  Memory: 109kB
+         Buffers: shared hit=28 read=33386
+         I/O Timings: shared read=40.992
+         ->  Index Scan using candidate_unique_users_sorted on events  (cost=0.56..68.06 rows=1 width=238) (actual rows=34529.00 loops=1)
+               Index Cond: ((project_id = $1) AND (distinct_id = $2) AND ("timestamp" > $3) AND ("timestamp" < $4))
+               Index Searches: 14
+               Buffers: shared hit=28 read=33386
+               I/O Timings: shared read=40.992
+ Planning Time: 0.010 ms
+ Execution Time: 50.826 ms
+
+ROLLBACK
+BEGIN
+DROP INDEX
+DROP INDEX
+SET
+#### timeline | force_custom_plan | trend
+ GroupAggregate  (cost=495350.66..617130.62 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=15804 read=354076, temp read=1317 written=1320
+   I/O Timings: shared read=5.450, temp read=1.129 write=2.770
+   ->  Gather Merge  (cost=495350.66..601222.54 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=15804 read=354076, temp read=1317 written=1320
+         I/O Timings: shared read=5.450, temp read=1.129 write=2.770
+         ->  Sort  (cost=494350.64..495297.55 rows=378764 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3640kB
+               Buffers: shared hit=15804 read=354076, temp read=1317 written=1320
+               I/O Timings: shared read=5.450, temp read=1.129 write=2.770
+               Worker 0:  Sort Method: external merge  Disk: 3480kB
+               Worker 1:  Sort Method: external merge  Disk: 3416kB
+               ->  Parallel Seq Scan on events  (cost=0.00..454076.38 rows=378764 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=15730 read=354074
+                     I/O Timings: shared read=5.439
+ Planning:
+   Buffers: shared hit=35 read=2
+   I/O Timings: shared read=0.005
+ Planning Time: 0.090 ms
+ Execution Time: 339.232 ms
+
+ GroupAggregate  (cost=495350.66..617130.62 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=15879 read=354001, temp read=1319 written=1322
+   I/O Timings: shared read=109.039, temp read=1.151 write=2.762
+   ->  Gather Merge  (cost=495350.66..601222.54 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=15879 read=354001, temp read=1319 written=1322
+         I/O Timings: shared read=109.039, temp read=1.151 write=2.762
+         ->  Sort  (cost=494350.64..495297.55 rows=378764 width=8) (actual rows=298644.33 loops=3)
+               Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+               Sort Method: external merge  Disk: 3624kB
+               Buffers: shared hit=15879 read=354001, temp read=1319 written=1322
+               I/O Timings: shared read=109.039, temp read=1.151 write=2.762
+               Worker 0:  Sort Method: external merge  Disk: 3472kB
+               Worker 1:  Sort Method: external merge  Disk: 3456kB
+               ->  Parallel Seq Scan on events  (cost=0.00..454076.38 rows=378764 width=8) (actual rows=298644.33 loops=3)
+                     Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                     Rows Removed by Filter: 3034689
+                     Buffers: shared hit=15803 read=354001
+                     I/O Timings: shared read=109.039
+ Planning Time: 0.066 ms
+ Execution Time: 354.583 ms
+
+#### timeline | force_custom_plan | users
+ GroupAggregate  (cost=586530.39..641987.39 rows=2772850 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=283150 read=34683 written=1, temp read=18478 written=18522
+   I/O Timings: shared read=64.618 write=0.009, temp read=16.781 write=22.678
+   ->  Sort  (cost=586530.39..593462.51 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73936kB
+         Buffers: shared hit=283150 read=34683 written=1, temp read=18478 written=18522
+         I/O Timings: shared read=64.618 write=0.009, temp read=16.781 write=22.678
+         ->  Index Only Scan using candidate_timeline on events  (cost=0.56..195014.70 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+               Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=283150 read=34683 written=1
+               I/O Timings: shared read=64.618 write=0.009
+ Planning Time: 0.089 ms
+ Execution Time: 1850.611 ms
+
+ GroupAggregate  (cost=586530.39..641987.39 rows=2772850 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=283162 read=34671, temp read=18478 written=18522
+   I/O Timings: shared read=59.941, temp read=16.570 write=23.048
+   ->  Sort  (cost=586530.39..593462.51 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73936kB
+         Buffers: shared hit=283162 read=34671, temp read=18478 written=18522
+         I/O Timings: shared read=59.941, temp read=16.570 write=23.048
+         ->  Index Only Scan using candidate_timeline on events  (cost=0.56..195014.70 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+               Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=283162 read=34671
+               I/O Timings: shared read=59.941
+ Planning Time: 0.075 ms
+ Execution Time: 1805.595 ms
+
+#### timeline | force_custom_plan | breakdown
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=75 read=369805, temp read=1157 written=1163
+   I/O Timings: shared read=84.454, temp read=1.038 write=2.492
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=75 read=369805, temp read=1157 written=1163
+         I/O Timings: shared read=84.454, temp read=1.038 write=2.492
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=75 read=369805, temp read=1157 written=1163
+               I/O Timings: shared read=84.454, temp read=1.038 write=2.492
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=75 read=369805, temp read=1157 written=1163
+                     I/O Timings: shared read=84.454, temp read=1.038 write=2.492
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=75 read=369805, temp read=1157 written=1163
+                           I/O Timings: shared read=84.454, temp read=1.038 write=2.492
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3200kB
+                                 Buffers: shared hit=75 read=369805, temp read=1157 written=1163
+                                 I/O Timings: shared read=84.454, temp read=1.038 write=2.492
+                                 Worker 0:  Sort Method: external merge  Disk: 3008kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3048kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared read=369804
+                                       I/O Timings: shared read=84.449
+ Planning Time: 0.117 ms
+ Execution Time: 313.001 ms
+
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+   I/O Timings: shared read=45.057, temp read=1.120 write=2.537
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+         I/O Timings: shared read=45.057, temp read=1.120 write=2.537
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+               I/O Timings: shared read=45.057, temp read=1.120 write=2.537
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+                     I/O Timings: shared read=45.057, temp read=1.120 write=2.537
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+                           I/O Timings: shared read=45.057, temp read=1.120 write=2.537
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3184kB
+                                 Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+                                 I/O Timings: shared read=45.057, temp read=1.120 write=2.537
+                                 Worker 0:  Sort Method: external merge  Disk: 3016kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3064kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=283 read=369521
+                                       I/O Timings: shared read=45.057
+ Planning Time: 0.095 ms
+ Execution Time: 320.111 ms
+
+#### timeline | force_custom_plan | timeline
+ Limit  (cost=0.56..387.87 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared read=102
+   I/O Timings: shared read=0.153
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..152407.51 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared read=102
+         I/O Timings: shared read=0.153
+ Planning Time: 0.086 ms
+ Execution Time: 0.207 ms
+
+ Limit  (cost=0.56..387.87 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=102
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..152407.51 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared hit=102
+ Planning Time: 0.037 ms
+ Execution Time: 0.035 ms
+
+SET
+#### timeline | force_generic_plan | trend
+ GroupAggregate  (cost=40423.75..40427.91 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=3 read=404384, temp read=1318 written=1323
+   I/O Timings: shared read=54.896, temp read=1.087 write=2.393
+   ->  Sort  (cost=40423.75..40424.27 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=3 read=404384, temp read=1318 written=1323
+         I/O Timings: shared read=54.896, temp read=1.087 write=2.393
+         ->  Bitmap Heap Scan on events  (cost=31010.93..40415.75 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Rows Removed by Index Recheck: 6391269
+               Filter: (event = $2)
+               Rows Removed by Filter: 1884289
+               Heap Blocks: exact=39386 lossy=330330
+               Buffers: shared hit=3 read=404384
+               I/O Timings: shared read=54.896
+               ->  Bitmap Index Scan on candidate_timeline  (cost=0.00..31010.88 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                     Index Searches: 1
+                     Buffers: shared hit=3 read=34668
+                     I/O Timings: shared read=51.456
+ Planning Time: 0.039 ms
+ Execution Time: 795.729 ms
+
+ GroupAggregate  (cost=40423.75..40427.91 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared read=404387, temp read=1318 written=1323
+   I/O Timings: shared read=54.269, temp read=1.119 write=2.312
+   ->  Sort  (cost=40423.75..40424.27 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared read=404387, temp read=1318 written=1323
+         I/O Timings: shared read=54.269, temp read=1.119 write=2.312
+         ->  Bitmap Heap Scan on events  (cost=31010.93..40415.75 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Rows Removed by Index Recheck: 6391269
+               Filter: (event = $2)
+               Rows Removed by Filter: 1884289
+               Heap Blocks: exact=39386 lossy=330330
+               Buffers: shared read=404387
+               I/O Timings: shared read=54.269
+               ->  Bitmap Index Scan on candidate_timeline  (cost=0.00..31010.88 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                     Index Searches: 1
+                     Buffers: shared read=34671
+                     I/O Timings: shared read=50.651
+ Planning Time: 0.014 ms
+ Execution Time: 802.762 ms
+
+#### timeline | force_generic_plan | users
+ GroupAggregate  (cost=31187.22..31237.22 rows=2500 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=283150 read=34683, temp read=18478 written=18522
+   I/O Timings: shared read=58.247, temp read=16.425 write=22.666
+   ->  Sort  (cost=31187.22..31193.47 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73936kB
+         Buffers: shared hit=283150 read=34683, temp read=18478 written=18522
+         I/O Timings: shared read=58.247, temp read=16.425 write=22.666
+         ->  Index Only Scan using candidate_timeline on events  (cost=0.56..31046.12 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+               Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=283150 read=34683
+               I/O Timings: shared read=58.247
+ Planning Time: 0.045 ms
+ Execution Time: 1838.176 ms
+
+ GroupAggregate  (cost=31187.22..31237.22 rows=2500 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=283162 read=34671, temp read=18478 written=18522
+   I/O Timings: shared read=58.596, temp read=17.021 write=25.258
+   ->  Sort  (cost=31187.22..31193.47 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73936kB
+         Buffers: shared hit=283162 read=34671, temp read=18478 written=18522
+         I/O Timings: shared read=58.596, temp read=17.021 write=25.258
+         ->  Index Only Scan using candidate_timeline on events  (cost=0.56..31046.12 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+               Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=283162 read=34671
+               I/O Timings: shared read=58.596
+ Planning Time: 0.016 ms
+ Execution Time: 1837.703 ms
+
+#### timeline | force_generic_plan | breakdown
+ Limit  (cost=40436.96..40437.01 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=404387, temp read=1157 written=1164
+   I/O Timings: shared read=55.086, temp read=0.965 write=2.172
+   ->  Sort  (cost=40436.96..40437.48 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=404387, temp read=1157 written=1164
+         I/O Timings: shared read=55.086, temp read=0.965 write=2.172
+         ->  Subquery Scan on counts  (cost=40424.27..40428.95 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=404387, temp read=1157 written=1164
+               I/O Timings: shared read=55.086, temp read=0.965 write=2.172
+               ->  GroupAggregate  (cost=40424.27..40428.95 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                     Buffers: shared read=404387, temp read=1157 written=1164
+                     I/O Timings: shared read=55.086, temp read=0.965 write=2.172
+                     ->  Sort  (cost=40424.27..40424.79 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Sort Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                           Sort Method: external merge  Disk: 9256kB
+                           Buffers: shared read=404387, temp read=1157 written=1164
+                           I/O Timings: shared read=55.086, temp read=0.965 write=2.172
+                           ->  Bitmap Heap Scan on events  (cost=31010.93..40416.27 rows=208 width=32) (actual rows=895933.00 loops=1)
+                                 Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                 Rows Removed by Index Recheck: 6391269
+                                 Filter: (event = $2)
+                                 Rows Removed by Filter: 1884289
+                                 Heap Blocks: exact=39386 lossy=330330
+                                 Buffers: shared read=404387
+                                 I/O Timings: shared read=55.086
+                                 ->  Bitmap Index Scan on candidate_timeline  (cost=0.00..31010.88 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                                       Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                       Index Searches: 1
+                                       Buffers: shared read=34671
+                                       I/O Timings: shared read=51.639
+ Planning Time: 0.090 ms
+ Execution Time: 791.783 ms
+
+ Limit  (cost=40436.96..40437.01 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=404387, temp read=1157 written=1164
+   I/O Timings: shared read=56.402, temp read=0.966 write=2.270
+   ->  Sort  (cost=40436.96..40437.48 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=404387, temp read=1157 written=1164
+         I/O Timings: shared read=56.402, temp read=0.966 write=2.270
+         ->  Subquery Scan on counts  (cost=40424.27..40428.95 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=404387, temp read=1157 written=1164
+               I/O Timings: shared read=56.402, temp read=0.966 write=2.270
+               ->  GroupAggregate  (cost=40424.27..40428.95 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                     Buffers: shared read=404387, temp read=1157 written=1164
+                     I/O Timings: shared read=56.402, temp read=0.966 write=2.270
+                     ->  Sort  (cost=40424.27..40424.79 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Sort Key: (COALESCE(NULLIF((events.properties ->> $5), ''::text), $6))
+                           Sort Method: external merge  Disk: 9256kB
+                           Buffers: shared read=404387, temp read=1157 written=1164
+                           I/O Timings: shared read=56.402, temp read=0.966 write=2.270
+                           ->  Bitmap Heap Scan on events  (cost=31010.93..40416.27 rows=208 width=32) (actual rows=895933.00 loops=1)
+                                 Recheck Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                 Rows Removed by Index Recheck: 6391269
+                                 Filter: (event = $2)
+                                 Rows Removed by Filter: 1884289
+                                 Heap Blocks: exact=39386 lossy=330330
+                                 Buffers: shared read=404387
+                                 I/O Timings: shared read=56.402
+                                 ->  Bitmap Index Scan on candidate_timeline  (cost=0.00..31010.88 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                                       Index Cond: ((project_id = $1) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                                       Index Searches: 1
+                                       Buffers: shared read=34671
+                                       I/O Timings: shared read=52.636
+ Planning Time: 0.015 ms
+ Execution Time: 803.092 ms
+
+#### timeline | force_generic_plan | timeline
+ Limit  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=98 read=4
+   I/O Timings: shared read=0.010
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = $1) AND (distinct_id = $2) AND ("timestamp" > $3) AND ("timestamp" < $4))
+         Index Searches: 1
+         Buffers: shared hit=98 read=4
+         I/O Timings: shared read=0.010
+ Planning Time: 0.073 ms
+ Execution Time: 0.089 ms
+
+ Limit  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=102
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = $1) AND (distinct_id = $2) AND ("timestamp" > $3) AND ("timestamp" < $4))
+         Index Searches: 1
+         Buffers: shared hit=102
+ Planning Time: 0.005 ms
+ Execution Time: 0.032 ms
+
+ROLLBACK
+BEGIN
+SET
+#### trend+unique_users_sorted+timeline | force_custom_plan | trend
+ GroupAggregate  (cost=168301.24..186481.90 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared read=9753, temp read=1318 written=1323
+   I/O Timings: shared read=15.367, temp read=1.060 write=2.155
+   ->  Sort  (cost=168301.24..170573.82 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared read=9753, temp read=1318 written=1323
+         I/O Timings: shared read=15.367, temp read=1.060 write=2.155
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..65905.86 rows=909033 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = '1'::bigint) AND (event = 'page_viewed'::text) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared read=9753
+               I/O Timings: shared read=15.367
+ Planning:
+   Buffers: shared hit=52 read=6 dirtied=1
+   I/O Timings: shared read=0.014
+ Planning Time: 0.130 ms
+ Execution Time: 183.562 ms
+
+ GroupAggregate  (cost=168301.24..186481.90 rows=909033 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=9753, temp read=1318 written=1323
+   I/O Timings: temp read=0.970 write=2.273
+   ->  Sort  (cost=168301.24..170573.82 rows=909033 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=9753, temp read=1318 written=1323
+         I/O Timings: temp read=0.970 write=2.273
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..65905.86 rows=909033 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = '1'::bigint) AND (event = 'page_viewed'::text) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=9753
+ Planning Time: 0.074 ms
+ Execution Time: 170.172 ms
+
+#### trend+unique_users_sorted+timeline | force_custom_plan | users
+ GroupAggregate  (cost=0.56..186280.11 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=263628 read=26744
+   I/O Timings: shared read=41.589
+   ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..172415.70 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=263628 read=26744
+         I/O Timings: shared read=41.589
+ Planning Time: 0.098 ms
+ Execution Time: 204.839 ms
+
+ GroupAggregate  (cost=0.56..186280.11 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=263634 read=26738
+   I/O Timings: shared read=38.421
+   ->  Index Only Scan using candidate_unique_users_sorted on events  (cost=0.56..172415.70 rows=2772850 width=16) (actual rows=2780222.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND ("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=263634 read=26738
+         I/O Timings: shared read=38.421
+ Planning Time: 0.082 ms
+ Execution Time: 199.346 ms
+
+#### trend+unique_users_sorted+timeline | force_custom_plan | breakdown
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=70 read=369810, temp read=1158 written=1164
+   I/O Timings: shared read=30.472, temp read=1.049 write=2.535
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=70 read=369810, temp read=1158 written=1164
+         I/O Timings: shared read=30.472, temp read=1.049 write=2.535
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=70 read=369810, temp read=1158 written=1164
+               I/O Timings: shared read=30.472, temp read=1.049 write=2.535
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=70 read=369810, temp read=1158 written=1164
+                     I/O Timings: shared read=30.472, temp read=1.049 write=2.535
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=70 read=369810, temp read=1158 written=1164
+                           I/O Timings: shared read=30.472, temp read=1.049 write=2.535
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3296kB
+                                 Buffers: shared hit=70 read=369810, temp read=1158 written=1164
+                                 I/O Timings: shared read=30.472, temp read=1.049 write=2.535
+                                 Worker 0:  Sort Method: external merge  Disk: 2920kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3048kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared read=369804
+                                       I/O Timings: shared read=30.424
+ Planning Time: 0.093 ms
+ Execution Time: 329.927 ms
+
+ Limit  (cost=644503.96..644503.99 rows=11 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+   I/O Timings: shared read=24.613, temp read=1.083 write=2.478
+   ->  Sort  (cost=644503.96..646776.54 rows=909033 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+         I/O Timings: shared read=24.613, temp read=1.083 write=2.478
+         ->  Subquery Scan on counts  (cost=500182.57..624235.11 rows=909033 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+               I/O Timings: shared read=24.613, temp read=1.083 write=2.478
+               ->  GroupAggregate  (cost=500182.57..624235.11 rows=909033 width=40) (actual rows=31.00 loops=1)
+                     Group Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                     Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+                     I/O Timings: shared read=24.613, temp read=1.083 write=2.478
+                     ->  Gather Merge  (cost=500182.57..606054.45 rows=909033 width=32) (actual rows=895933.00 loops=1)
+                           Workers Planned: 2
+                           Workers Launched: 2
+                           Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+                           I/O Timings: shared read=24.613, temp read=1.083 write=2.478
+                           ->  Sort  (cost=499182.55..500129.46 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                 Sort Key: (COALESCE(NULLIF((events.properties ->> 'country'::text), ''::text), '$$_posthog_breakdown_null_$$'::text))
+                                 Sort Method: external merge  Disk: 3240kB
+                                 Buffers: shared hit=359 read=369521, temp read=1158 written=1164
+                                 I/O Timings: shared read=24.613, temp read=1.083 write=2.478
+                                 Worker 0:  Sort Method: external merge  Disk: 3024kB
+                                 Worker 1:  Sort Method: external merge  Disk: 3000kB
+                                 ->  Parallel Seq Scan on events  (cost=0.00..455023.29 rows=378764 width=32) (actual rows=298644.33 loops=3)
+                                       Filter: (("timestamp" >= '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone) AND (project_id = '1'::bigint) AND (event = 'page_viewed'::text))
+                                       Rows Removed by Filter: 3034689
+                                       Buffers: shared hit=283 read=369521
+                                       I/O Timings: shared read=24.613
+ Planning Time: 0.080 ms
+ Execution Time: 327.841 ms
+
+#### trend+unique_users_sorted+timeline | force_custom_plan | timeline
+ Limit  (cost=0.56..387.87 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared read=102
+   I/O Timings: shared read=0.153
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..152407.51 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared read=102
+         I/O Timings: shared read=0.153
+ Planning Time: 0.089 ms
+ Execution Time: 0.202 ms
+
+ Limit  (cost=0.56..387.87 rows=101 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=102
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..152407.51 rows=39744 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = '1'::bigint) AND (distinct_id = 'user_1'::text) AND ("timestamp" > '2026-06-30 00:00:00+00'::timestamp with time zone) AND ("timestamp" < '2026-09-28 00:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared hit=102
+ Planning Time: 0.030 ms
+ Execution Time: 0.027 ms
+
+SET
+#### trend+unique_users_sorted+timeline | force_generic_plan | trend
+ GroupAggregate  (cost=30.29..34.45 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=12 read=9741, temp read=1318 written=1323
+   I/O Timings: shared read=15.131, temp read=1.075 write=2.249
+   ->  Sort  (cost=30.29..30.81 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=12 read=9741, temp read=1318 written=1323
+         I/O Timings: shared read=15.131, temp read=1.075 write=2.249
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..22.28 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=12 read=9741
+               I/O Timings: shared read=15.131
+ Planning Time: 0.032 ms
+ Execution Time: 184.510 ms
+
+ GroupAggregate  (cost=30.29..34.45 rows=208 width=16) (actual rows=90.00 loops=1)
+   Group Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=9753, temp read=1318 written=1323
+   I/O Timings: temp read=1.048 write=2.180
+   ->  Sort  (cost=30.29..30.81 rows=208 width=8) (actual rows=895933.00 loops=1)
+         Sort Key: (date_trunc('day'::text, "timestamp", 'UTC'::text))
+         Sort Method: external merge  Disk: 10544kB
+         Buffers: shared hit=9753, temp read=1318 written=1323
+         I/O Timings: temp read=1.048 write=2.180
+         ->  Index Only Scan using candidate_trend on events  (cost=0.56..22.28 rows=208 width=8) (actual rows=895933.00 loops=1)
+               Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=9753
+ Planning Time: 0.010 ms
+ Execution Time: 168.952 ms
+
+#### trend+unique_users_sorted+timeline | force_generic_plan | users
+ GroupAggregate  (cost=9740.50..9759.41 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared hit=1 read=400620 written=1, temp read=18475 written=18517
+   I/O Timings: shared read=48.197 write=0.013, temp read=16.139 write=23.456
+   ->  Sort  (cost=9740.50..9746.75 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73912kB
+         Buffers: shared hit=1 read=400620 written=1, temp read=18475 written=18517
+         I/O Timings: shared read=48.197 write=0.013, temp read=16.139 write=23.456
+         ->  Bitmap Heap Scan on events  (cost=195.10..9599.40 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+               Rows Removed by Index Recheck: 6374806
+               Heap Blocks: exact=40183 lossy=329533
+               Buffers: shared hit=1 read=400620 written=1
+               I/O Timings: shared read=48.197 write=0.013
+               ->  Bitmap Index Scan on candidate_trend  (cost=0.00..194.48 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+                     Index Searches: 1
+                     Buffers: shared hit=1 read=30904 written=1
+                     I/O Timings: shared read=44.603 write=0.013
+ Planning Time: 0.077 ms
+ Execution Time: 3208.146 ms
+
+ GroupAggregate  (cost=9740.50..9759.41 rows=13 width=16) (actual rows=13.00 loops=1)
+   Group Key: (date_trunc('week'::text, "timestamp", 'UTC'::text))
+   Buffers: shared read=400621, temp read=18475 written=18517
+   I/O Timings: shared read=48.692, temp read=16.549 write=27.163
+   ->  Sort  (cost=9740.50..9746.75 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+         Sort Key: (date_trunc('week'::text, "timestamp", 'UTC'::text)), distinct_id
+         Sort Method: external merge  Disk: 73912kB
+         Buffers: shared read=400621, temp read=18475 written=18517
+         I/O Timings: shared read=48.692, temp read=16.549 write=27.163
+         ->  Bitmap Heap Scan on events  (cost=195.10..9599.40 rows=2500 width=16) (actual rows=2780222.00 loops=1)
+               Recheck Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+               Rows Removed by Index Recheck: 6374806
+               Heap Blocks: exact=40183 lossy=329533
+               Buffers: shared read=400621
+               I/O Timings: shared read=48.692
+               ->  Bitmap Index Scan on candidate_trend  (cost=0.00..194.48 rows=2500 width=0) (actual rows=2780222.00 loops=1)
+                     Index Cond: ((project_id = $1) AND ("timestamp" >= $2) AND ("timestamp" < $3))
+                     Index Searches: 1
+                     Buffers: shared read=30905
+                     I/O Timings: shared read=44.566
+ Planning Time: 0.015 ms
+ Execution Time: 3220.411 ms
+
+#### trend+unique_users_sorted+timeline | force_generic_plan | breakdown
+ Limit  (cost=855.28..855.33 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=350376
+   I/O Timings: shared read=380.231
+   ->  Sort  (cost=855.28..855.80 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=350376
+         I/O Timings: shared read=380.231
+         ->  Subquery Scan on counts  (cost=844.15..847.27 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=350376
+               I/O Timings: shared read=380.231
+               ->  HashAggregate  (cost=844.15..847.27 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: COALESCE(NULLIF((events.properties ->> $5), ''::text), $6)
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared read=350376
+                     I/O Timings: shared read=380.231
+                     ->  Index Scan using candidate_trend on events  (cost=0.56..843.11 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                           Index Searches: 1
+                           Buffers: shared read=350376
+                           I/O Timings: shared read=380.231
+ Planning Time: 0.106 ms
+ Execution Time: 537.204 ms
+
+ Limit  (cost=855.28..855.33 rows=21 width=72) (actual rows=11.00 loops=1)
+   Buffers: shared read=350376
+   I/O Timings: shared read=372.349
+   ->  Sort  (cost=855.28..855.80 rows=208 width=72) (actual rows=11.00 loops=1)
+         Sort Key: counts.total DESC, counts.value COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared read=350376
+         I/O Timings: shared read=372.349
+         ->  Subquery Scan on counts  (cost=844.15..847.27 rows=208 width=72) (actual rows=31.00 loops=1)
+               Buffers: shared read=350376
+               I/O Timings: shared read=372.349
+               ->  HashAggregate  (cost=844.15..847.27 rows=208 width=40) (actual rows=31.00 loops=1)
+                     Group Key: COALESCE(NULLIF((events.properties ->> $5), ''::text), $6)
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared read=350376
+                     I/O Timings: shared read=372.349
+                     ->  Index Scan using candidate_trend on events  (cost=0.56..843.11 rows=208 width=32) (actual rows=895933.00 loops=1)
+                           Index Cond: ((project_id = $1) AND (event = $2) AND ("timestamp" >= $3) AND ("timestamp" < $4))
+                           Index Searches: 1
+                           Buffers: shared read=350376
+                           I/O Timings: shared read=372.349
+ Planning Time: 0.013 ms
+ Execution Time: 523.558 ms
+
+#### trend+unique_users_sorted+timeline | force_generic_plan | timeline
+ Limit  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=89 read=13
+   I/O Timings: shared read=0.022
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = $1) AND (distinct_id = $2) AND ("timestamp" > $3) AND ("timestamp" < $4))
+         Index Searches: 1
+         Buffers: shared hit=89 read=13
+         I/O Timings: shared read=0.022
+ Planning Time: 0.060 ms
+ Execution Time: 0.072 ms
+
+ Limit  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+   Buffers: shared hit=102
+   ->  Index Scan Backward using candidate_timeline on events  (cost=0.56..8.58 rows=1 width=238) (actual rows=101.00 loops=1)
+         Index Cond: ((project_id = $1) AND (distinct_id = $2) AND ("timestamp" > $3) AND ("timestamp" < $4))
+         Index Searches: 1
+         Buffers: shared hit=102
+ Planning Time: 0.006 ms
+ Execution Time: 0.036 ms
+
+ROLLBACK
