@@ -156,14 +156,14 @@ func TestOpenPartitionsAnOldDatabase(t *testing.T) {
 	if got := len(readRollups(t, db)); got != 3+3 {
 		t.Errorf("%d rollup rows, want 3 counts and 3 users", got)
 	}
-	// Each of the three indexes must exist in every partition, and nothing else be left.
+	// Each of the four indexes must exist in every partition, and nothing else be left.
 	var indexes, tables int
 	err = db.QueryRow(ctx, `SELECT count(*), (SELECT count(*) FROM pg_tables WHERE tablename LIKE 'events%')
 		FROM pg_indexes WHERE tablename LIKE 'events\_%'`).Scan(&indexes, &tables)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if indexes != 3*3 || tables != 1+3 {
-		t.Errorf("%d partition indexes and %d tables, want 9 and 4", indexes, tables)
+	if indexes != 4*3 || tables != 1+3 {
+		t.Errorf("%d partition indexes and %d tables, want 12 and 4", indexes, tables)
 	}
 }

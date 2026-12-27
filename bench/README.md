@@ -38,20 +38,21 @@ client does that got no answer. Each of its events must still be stored once.
 
 ## Comparing indexes
 
-The server creates two indexes on events, chosen in [step 1](../docs/step-1/README.md).
+The server creates three indexes on events for queries, two chosen in
+[step 1](../docs/step-1/README.md) and one in [step 3](../docs/step-3/README.md).
 `INDEXES` adds candidates for one run, to measure what another index gains for reads and
 costs for writes:
 
 ```bash
-make bench RUN=queries INDEXES=timeline REPLACE=1
-make bench RUN=ingest INDEXES=timeline START=6400 MAX_RATE=51200 REPLACE=1
+make bench RUN=queries INDEXES=unique_users REPLACE=1
+make bench RUN=ingest INDEXES=unique_users START=6400 MAX_RATE=51200 REPLACE=1
 ```
 
 `START` skips the low rates, so this ramp has four stages at most. Compare it only with
 runs that used the same `START`: the skipped stages would have added events to the table.
 
 The candidates are listed in [`internal/bench/indexes.go`](../internal/bench/indexes.go).
-Both are left over from step 1, which rejected them. To repeat step 1's comparison of each
+The one there now was rejected in step 1. To repeat step 1's comparison of each
 index alone, check out commit `e1c5a3a`, where the server creates none.
 
 Each load removes the candidates it was not asked for. All indexes exist before the rows,

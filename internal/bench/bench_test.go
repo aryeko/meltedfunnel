@@ -87,8 +87,8 @@ func TestAnswersMatchTheServer(t *testing.T) {
 				got = append(got, name)
 			}
 		}
-		if !slices.Equal(got, indexes) || len(d.Indexes) != 3+len(indexes) {
-			t.Errorf("table has indexes %+v, want the server's 3 and candidates %v", d.Indexes, indexes)
+		if !slices.Equal(got, indexes) || len(d.Indexes) != 4+len(indexes) {
+			t.Errorf("table has indexes %+v, want the server's 4 and candidates %v", d.Indexes, indexes)
 		}
 		if d.TableBytes != dataset.TableBytes {
 			t.Errorf("indexes %v changed the table size from %d to %d", indexes, dataset.TableBytes, d.TableBytes)

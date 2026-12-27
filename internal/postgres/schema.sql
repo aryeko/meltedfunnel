@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS events (
 -- This one holds events whose time is far off, mostly because a client's clock is wrong.
 CREATE TABLE IF NOT EXISTS events_default PARTITION OF events DEFAULT;
 
--- docs/step-1 measures what each index gains and costs.
+-- docs/step-1 and docs/step-3 measure what each index gains and costs.
 
 -- Events per day.
 CREATE INDEX IF NOT EXISTS events_trend ON events (project_id, event, timestamp);
@@ -28,6 +28,10 @@ CREATE INDEX IF NOT EXISTS events_trend ON events (project_id, event, timestamp)
 -- nothing to sort. The date_trunc expression must match the query's.
 CREATE INDEX IF NOT EXISTS events_unique_users
     ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);
+
+-- One user's latest events. Users land all over this index, so it slows storing events
+-- down unless it is small. Each partition has its own, which keeps it small.
+CREATE INDEX IF NOT EXISTS events_timeline ON events (project_id, distinct_id, timestamp, uuid);
 
 -- Makes a retry safe: an event that the project already has is skipped. Postgres checks
 -- uniqueness inside one partition only, so the timestamp must be part of it. A retry
