@@ -100,9 +100,9 @@ At 102,400/s nearly all of the latency is outside the server: requests wait in t
 client for one of the 256 connections. The client counts from when a request should have
 been sent, so that wait shows.
 
-They wait because of **stalls**. In most seconds p99 is about 5 ms. A few times a minute
-Postgres stores far less for 0.1 to 0.3 s, and with 256 connections the backlog then takes
-seconds to clear.
+They wait because of **stalls**. In a quiet second p99 is about 5 ms. But ten or more times a
+minute Postgres stores far less for a fraction of a second, and with 256 connections the
+backlog then takes seconds to clear.
 
 **The stalls are commits waiting for the log flush.** With that wait turned off
 (`synchronous_commit=off`), 102,400/s held in two of two runs, with a p99 of 116 and 146 ms.
@@ -191,8 +191,8 @@ measured.
 
 - No acknowledged event was missing after any run, and none was stored twice.
 - After every load, 260 query answers matched the expected ones.
-- Tests cover a request that ends before its events are queued, two writers storing the same events in
-  opposite orders, and one event that Postgres rejects. A rejected event fails alone.
+- Tests cover a request that ends before its events are queued, two writers storing the same
+  events in opposite orders, and one event that Postgres rejects. A rejected event fails alone.
 
 ## Known problems
 
@@ -200,12 +200,12 @@ measured.
 - **The first runs with the unique index used unrealistic uuids.** They carried a time from
   the loaded 90 days, so they landed in the middle of the index. Real clients send the
   current time, which goes at its end. Those are the runs of `step-2-bench-dedup`: the 1M
-  table, bigger requests and retries. With realistic
-  uuids, one run at 1M also held 51,200/s, but stored 85,200/s at 102,400/s instead of
-  96,400 to 96,800. At 10M the old uuids held only 25,600/s (one run). Neither difference is
+  table, bigger requests and retries. With realistic uuids, one run at 1M also held
+  51,200/s, but stored 85,200/s at 102,400/s instead of 96,400 to 96,800. At 10M the old uuids held only 25,600/s (one run). Neither difference is
   explained.
 - **Two runs ended early**, because the load client reached its 2 GB memory limit. Only their
-  finished stages count, from their logs. It has 4 GB since then.
+  finished stages count, from their logs, and they have no report. The client on `main` has
+  4 GB; at the tags below it still has 2 GB, which 102,400/s nearly fills.
 - **Not measured:** other numbers of writers, 64 database connections, bigger requests before
   batching, and repeats of the single runs above.
 - **Partitioning by time will clash with the unique index.** Postgres then needs the time in
@@ -213,7 +213,7 @@ measured.
 
 ## Raw results
 
-[reports/](reports/) has the `report.json` of every run, named by start time in UTC. The
+[reports/](reports/) has the `report.json` of every completed run, named by start time in UTC. The
 benchmark creates step 1's indexes with a `candidate_` prefix. The code on `main` is one
 commit, so each measured version has its own tag:
 
