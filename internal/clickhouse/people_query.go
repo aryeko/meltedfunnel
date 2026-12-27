@@ -38,7 +38,8 @@ func FunnelSQL(steps []string, window time.Duration) string {
 	if len(slices.Compact(slices.Sorted(slices.Values(steps)))) < len(steps) {
 		// Make one row for each step that an event can be, the last step first. An event can
 		// then only follow others. A 16th of a microsecond keeps these rows in order, and is
-		// too short to change which events are inside the window.
+		// too short to change which events are inside the window. Two events with the same
+		// timestamp cannot follow each other here, unlike in a funnel without repeated steps.
 		from = `
     FROM (
         SELECT ` + personSQL + ` AS person, ` + funnelTimeSQL + ` AS micros,

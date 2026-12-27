@@ -146,6 +146,10 @@ changed after a correction.
 - **Retention reads the whole project** each time, so it grows with all of history.
 - **A wrong merge cannot be undone** with a tool yet. The events keep their original IDs, so it is
   possible.
+- **A funnel that names an event twice misses steps at exactly the same time.** Two events of one
+  person with equal timestamps then never follow each other, so it can count too few people.
+  Counting them exactly needs a sort of each person's events by `uuid` too. Funnels without a
+  repeated event count such steps in either order.
 - **The retention numbers look flat,** because generated users do not leave.
 - **Not measured:** logins arriving during a mixed run, more than 300,000 links, one project
   larger than 27.8M events, and the highest rate that ingest holds.
