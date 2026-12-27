@@ -125,7 +125,8 @@ always give the same events.
 
 It then waits until ClickHouse has them all, checks that both databases hold the same
 events, and runs 340 queries over HTTP and compares each answer with one worked out while
-generating, without SQL. `make verify` repeats these checks.
+generating, without SQL. `make verify` repeats these checks,
+but a later `make up` lets Postgres drop these old events, unless you set `KEEP_WEEKS=0`.
 
 If the table already has events, `make load` stops. Add `REPLACE=1` to delete them
 all first.

@@ -51,6 +51,12 @@ func (w *Worker) work(ctx context.Context) error {
 		return err
 	}
 	defer source.Close(context.WithoutCancel(ctx))
+	// Everything below needs ClickHouse. The lag must grow also while it is down.
+	oldest, err := source.OldestNew(ctx)
+	if err != nil {
+		return err
+	}
+	w.Metrics.SetOldestUncopied(oldest)
 	if err := w.To.CreateTable(ctx); err != nil {
 		return fmt.Errorf("create table: %w", err)
 	}

@@ -109,6 +109,27 @@ func (c *CopySource) Unfinished(ctx context.Context) (*Batch, error) {
 	return b, err
 }
 
+// OldestNew returns when the first event that has a transaction number and is not copied yet
+// was received, or the zero time if there is none.
+func (c *CopySource) OldestNew(ctx context.Context) (time.Time, error) {
+	var from uint64
+	if err := c.conn.QueryRow(ctx, `SELECT copied_below FROM copy_state`).Scan(&from); err != nil {
+		return time.Time{}, err
+	}
+	return c.oldestFrom(ctx, from)
+}
+
+func (c *CopySource) oldestFrom(ctx context.Context, transaction uint64) (time.Time, error) {
+	var received time.Time
+	err := c.conn.QueryRow(ctx, `
+		SELECT received_at FROM events WHERE stored_xid >= $1 AND stored_xid > '0'
+		ORDER BY stored_xid LIMIT 1`, transaction).Scan(&received)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
+	return received, err
+}
+
 // NextNew starts a batch of events that have a transaction number, or returns nil if there
 // are none. A transaction can commit after a later one, so the batch ends below the oldest
 // one that still runs: nothing new can appear there.
@@ -116,21 +137,15 @@ func (c *CopySource) Unfinished(ctx context.Context) (*Batch, error) {
 // It also returns when the first event that is not copied yet was received.
 func (c *CopySource) NextNew(ctx context.Context) (*Batch, time.Time, error) {
 	b := &Batch{}
-	var oldest time.Time
 	if err := c.conn.QueryRow(ctx, `SELECT copied_below, pg_snapshot_xmin(pg_current_snapshot()) FROM copy_state`).
 		Scan(&b.from, &b.to); err != nil {
-		return nil, oldest, err
+		return nil, time.Time{}, err
 	}
 	if b.to < b.from {
-		return nil, oldest, fmt.Errorf("transaction %d is running, but %d is already copied: was this database restored? See docs/step-4", b.to, b.from)
+		return nil, time.Time{}, fmt.Errorf("transaction %d is running, but %d is already copied: was this database restored? See docs/step-4", b.to, b.from)
 	}
-	err := c.conn.QueryRow(ctx, `
-		SELECT received_at FROM events WHERE stored_xid >= $1 AND stored_xid > '0'
-		ORDER BY stored_xid LIMIT 1`, b.from).Scan(&oldest)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, oldest, nil
-	}
-	if err != nil {
+	oldest, err := c.oldestFrom(ctx, b.from)
+	if err != nil || oldest.IsZero() {
 		return nil, oldest, err
 	}
 	var end uint64

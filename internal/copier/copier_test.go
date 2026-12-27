@@ -2,7 +2,9 @@ package copier
 
 import (
 	"context"
+	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -308,6 +310,36 @@ func TestStopsWhenDatabasesDoNotMatch(t *testing.T) {
 	}
 	if err := d.worker.work(t.Context()); err == nil || !strings.Contains(err.Error(), "restored") {
 		t.Errorf("after transaction numbers started over: %v", err)
+	}
+}
+
+// The server can start while ClickHouse is down. Events are stored then, so the lag must show.
+func TestReportsLagWhileClickHouseIsDown(t *testing.T) {
+	d := open(t, postgrestest.NewDatabase(t))
+	down, err := clickhouse.Open("clickhouse://127.0.0.1:1/none", 1, metrics.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(down.Close)
+	d.worker.To = down
+	waiting := events(1, september, time.Hour)
+	waiting[0].ReceivedAt = time.Now().Add(-time.Hour)
+	d.insert(t, waiting)
+	if err := d.worker.work(t.Context()); err == nil {
+		t.Fatal("copying worked without ClickHouse")
+	}
+	r := httptest.NewRecorder()
+	d.worker.Metrics.Handler().ServeHTTP(r, httptest.NewRequest("GET", "/metrics", nil))
+	var lag float64
+	for line := range strings.Lines(r.Body.String()) {
+		if value, ok := strings.CutPrefix(line, "mf_copy_lag_seconds "); ok {
+			if lag, err = strconv.ParseFloat(strings.TrimSpace(value), 64); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if lag < 3600 {
+		t.Errorf("the lag is %v s, want at least an hour", lag)
 	}
 }
 

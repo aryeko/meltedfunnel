@@ -19,6 +19,8 @@ down: ## Stop everything, keeping the data
 bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed or outage. See bench/README.md
 	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) bench/run.sh $(RUN)
 
+# The events are months old, so by default the server would drop them from Postgres.
+load: export KEEP_WEEKS = 0
 load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 deletes all events first
 	docker compose build bench
 	mkdir -p bench/out
@@ -27,7 +29,7 @@ load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 delete
 	docker compose up -d server
 	$(MAKE) verify
 
-verify: ## Check the server's answers for the loaded data
+verify: ## Check the server's answers for the loaded data. Needs KEEP_WEEKS=0, as load sets it
 	docker compose run --rm bench verify
 
 test: ## Run the tests, each in its own temporary database
