@@ -2,6 +2,8 @@ package copier
 
 import (
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,8 +73,26 @@ func TestLinksPeople(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.expectPeople(t, 8)
-	defer d.start(t)()
+	stop = d.start(t)
 	d.insert(t, []*postgres.Event{login(1, "gil", "", 40)})
+	d.waitUntilCopied(t)
+	d.expectPeople(t, 4)
+	stop()
+
+	// Postgres was restored from before the logins. The SQL in docs/step-5 applies them again.
+	doc, err := os.ReadFile("../../docs/step-5/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sql, _ := strings.Cut(string(doc), "```sql\n")
+	sql, _, found := strings.Cut(sql, "```")
+	if !found {
+		t.Fatal("the SQL is not in docs/step-5/README.md")
+	}
+	if _, err := d.db.Exec(t.Context(), `DELETE FROM person_links; UPDATE copy_state SET links_version = 0, links_sent = 0;`+sql); err != nil {
+		t.Fatal(err)
+	}
+	defer d.start(t)()
 	d.waitUntilCopied(t)
 	d.expectPeople(t, 4)
 }
