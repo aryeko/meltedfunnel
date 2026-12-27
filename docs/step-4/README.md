@@ -28,7 +28,7 @@ It tries again every five seconds.
 
 | The log says | What happened |
 |---|---|
-| `connection refused`, or a timeout | ClickHouse is down. Copying continues when it is back |
+| `no such host`, `connection refused` or a timeout | ClickHouse is down. Copying continues when it is back |
 | `ClickHouse has … events, but … were copied to it` | The two databases do not belong together, for example because one was deleted or restored from an older backup |
 | `was this database restored?` | Postgres was restored into a new database, where transaction numbers start over |
 
