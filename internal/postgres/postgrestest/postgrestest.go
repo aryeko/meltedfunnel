@@ -45,3 +45,26 @@ func NewDatabase(t *testing.T) string {
 	u.Path = name
 	return u.String()
 }
+
+// OldTable is the events table of step 2, before partitions, rollups and copying.
+const OldTable = `
+CREATE TABLE events (
+	project_id bigint NOT NULL, timestamp timestamptz NOT NULL, received_at timestamptz NOT NULL,
+	uuid uuid NOT NULL, event text NOT NULL, distinct_id text NOT NULL, properties jsonb NOT NULL);
+CREATE INDEX events_trend ON events (project_id, event, timestamp);
+CREATE INDEX events_unique_users ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);
+CREATE UNIQUE INDEX events_project_uuid ON events (project_id, uuid);
+`
+
+// Exec runs SQL on its own connection.
+func Exec(t *testing.T, url, sql string) {
+	t.Helper()
+	db, err := pgx.Connect(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(context.WithoutCancel(t.Context()))
+	if _, err := db.Exec(t.Context(), sql); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -48,7 +48,8 @@ curl http://localhost:8000/i/v1/analytics/events \
 
 The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/capture-v1).
 `ok` means the event was committed to Postgres. Events from all requests are committed
-together in batches.
+together in batches. A worker copies them to ClickHouse about once a second, and queries read
+from there, so a new event shows up in them a moment later.
 
 Retrying is safe: a project stores each `uuid` and `timestamp` once, and later copies are
 answered `ok` and skipped. Send the same timestamp again when you retry. A database that
@@ -92,6 +93,9 @@ curl http://localhost:8000/api/projects/1/query/ \
 
 Days and weeks are in UTC, and weeks start on Monday.
 
+Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
+to change that, or to `0` to keep everything in both.
+
 ## Watch it
 
 ```bash
@@ -99,11 +103,11 @@ docker compose --profile observability up -d --build
 ```
 
 Open [the dashboard](http://localhost:3000/d/meltedfunnel-run). It shows load,
-latency, Postgres activity and container resources on one time axis. This profile
+latency, the activity of both databases and container resources on one time axis. This profile
 mounts the Docker socket, so use it only on your own machine.
 
-For benchmarks, give Docker about 20 GB of memory: Postgres alone
-may use 8 GB.
+For benchmarks, give Docker about 26 GB of memory: Postgres and ClickHouse may
+use 8 GB each.
 
 ## Load benchmark data
 
@@ -115,8 +119,9 @@ This fills the events table with generated data: 20 projects over 90 days, where
 projects, users and event names have most of the events. The same `SEED` and `EVENTS`
 always give the same events.
 
-It then runs 260 queries over HTTP and compares each answer with one worked out while
-generating, without SQL. `make verify` repeats that check.
+It then waits until ClickHouse has them all, checks that both databases hold the same
+events, and runs 340 queries over HTTP and compares each answer with one worked out while
+generating, without SQL. `make verify` repeats these checks.
 
 If the table already has events, `make load` stops. Add `REPLACE=1` to delete them
 all first.
@@ -126,7 +131,7 @@ To measure the system, see [bench/README.md](bench/README.md).
 ## Develop it
 
 You need Go 1.27 or later. `make test` runs the tests against the Postgres
-container, each in its own temporary database. `make check` checks formatting and
+and ClickHouse containers, each in its own temporary databases. `make check` checks formatting and
 runs vet.
 
 ## Design documents

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -23,6 +24,9 @@ import (
 
 //go:embed schema.sql
 var schema string
+
+//go:embed counted.sql
+var counted string
 
 // ErrUnstorable marks an event that Postgres can never store, so retrying it is
 // pointless. A NUL character inside a property is one example.
@@ -44,6 +48,10 @@ type Store struct {
 	pool       *pgxpool.Pool
 	metrics    *metrics.Metrics
 	partitions partitions
+	// counting is true while the tables of counted.sql exist and must be kept up to date.
+	counting atomic.Bool
+	// answering is true while queries must be asked here and not in ClickHouse.
+	answering atomic.Bool
 }
 
 // Open connects and creates any missing tables.
@@ -63,36 +71,24 @@ func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (
 		pool.Close()
 		return nil, fmt.Errorf("create tables: %w", err)
 	}
+	s := &Store{pool: pool, metrics: m, partitions: partitions{known: map[time.Time]bool{}}}
+	var upgrading bool
+	if err := pool.QueryRow(ctx, `SELECT upgrading FROM copy_state`).Scan(&upgrading); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("read copy state: %w", err)
+	}
+	s.counting.Store(upgrading)
+	s.answering.Store(upgrading)
 	m.WatchPool(func() (inUse, size int32) {
 		s := pool.Stat()
 		return s.AcquiredConns(), s.MaxConns()
 	})
-	return &Store{pool: pool, metrics: m, partitions: partitions{known: map[time.Time]bool{}}}, nil
+	return s, nil
 }
 
-// createTables adds what is missing. A database that already has events but no partitions
-// or rollups gets both, which can take a while.
-func createTables(ctx context.Context, tx pgx.Tx) error {
-	if err := lockSchema(ctx, tx); err != nil {
-		return err
-	}
-	var hasRollups, unpartitioned bool
-	if err := tx.QueryRow(ctx, `SELECT to_regclass('daily_counts') IS NOT NULL,
-		EXISTS (SELECT FROM pg_class WHERE oid = to_regclass('events') AND relkind = 'r')`).Scan(&hasRollups, &unpartitioned); err != nil {
-		return err
-	}
-	if unpartitioned {
-		if err := partitionEvents(ctx, tx); err != nil {
-			return fmt.Errorf("partition events: %w", err)
-		}
-	} else if _, err := tx.Exec(ctx, schema); err != nil {
-		return err
-	}
-	if hasRollups {
-		return nil
-	}
-	return RebuildRollups(ctx, tx)
-}
+// Answering reports whether queries must be asked here, because ClickHouse does not have
+// all events yet.
+func (s *Store) Answering() bool { return s.answering.Load() }
 
 // lockSchema keeps others from changing tables until the transaction ends. The server and
 // the benchmark can start together, and two writers can need the same new partition. IF
@@ -147,12 +143,14 @@ func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte
 const insertEvents = `
 INSERT INTO events (project_id, timestamp, received_at, uuid, event, distinct_id, properties)
 SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::uuid[], $5::text[], $6::text[], $7::jsonb[])
-ON CONFLICT (project_id, uuid, timestamp) DO NOTHING
+ON CONFLICT (project_id, uuid, timestamp) DO NOTHING`
+
+// returningCounted returns the events that were stored, for the rollups.
+const returningCounted = `
 RETURNING project_id, event, distinct_id, ` + daySQL + `, ` + countrySQL
 
-// InsertBatch stores all of the events and adds them to the rollups in one transaction,
-// or does neither. An event that is already stored is skipped, which is not an error. It
-// reorders the slice.
+// InsertBatch stores all of the events in one transaction, or none. An event that is
+// already stored is skipped, which is not an error. It reorders the slice.
 func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 	// Two batches can hold the same events. Inserting in one fixed order keeps them
 	// from each waiting for an event that the other has inserted.
@@ -186,21 +184,9 @@ func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx)) // does nothing after the commit
 
-	start = time.Now()
-	rows, err := tx.Query(ctx, insertEvents, projects, timestamps, received, uuids, names, distinctIDs, properties)
+	stored, err := s.insert(ctx, tx, projects, timestamps, received, uuids, names, distinctIDs, properties)
 	if err != nil {
-		return classify(err)
-	}
-	stored, err := pgx.CollectRows(rows, pgx.RowToStructByPos[storedEvent])
-	s.metrics.ObserveStage(metrics.StageInsert, start)
-	if err != nil {
-		return classify(err)
-	}
-
-	if len(stored) > 0 {
-		if err := addToRollups(ctx, tx, stored, s.metrics); err != nil {
-			return err
-		}
+		return err
 	}
 
 	start = time.Now()
@@ -209,8 +195,33 @@ func (s *Store) InsertBatch(ctx context.Context, events []*Event) error {
 	if err != nil {
 		return err
 	}
-	s.metrics.CountDuplicates(n - len(stored))
+	s.metrics.CountDuplicates(n - stored)
 	return nil
+}
+
+// insert stores the events of some columns, and counts them while that is still needed. It
+// returns how many were not stored before.
+func (s *Store) insert(ctx context.Context, tx pgx.Tx, columns ...any) (int, error) {
+	start := time.Now()
+	if !s.counting.Load() {
+		done, err := tx.Exec(ctx, insertEvents, columns...)
+		s.metrics.ObserveStage(metrics.StageInsert, start)
+		if err == nil && s.counting.Load() {
+			err = errors.New("dropping the rollups failed while this batch waited for it")
+		}
+		return int(done.RowsAffected()), classify(err)
+	}
+	rows, err := tx.Query(ctx, insertEvents+returningCounted, columns...)
+	if err != nil {
+		return 0, classify(err)
+	}
+	stored, err := pgx.CollectRows(rows, pgx.RowToStructByPos[storedEvent])
+	s.metrics.ObserveStage(metrics.StageInsert, start)
+	// The insert waited if the rollups were being dropped, so this must come after it.
+	if err == nil && len(stored) > 0 && s.counting.Load() {
+		return len(stored), addToRollups(ctx, tx, stored, s.metrics)
+	}
+	return len(stored), classify(err)
 }
 
 // classify marks errors caused by the event's own data: SQLSTATE class 22 (data

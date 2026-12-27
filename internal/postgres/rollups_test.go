@@ -23,10 +23,14 @@ var start = time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
 
 const testDays = 28
 
-func openWithEvents(t *testing.T) (*postgres.Store, *pgx.Conn, string) {
+// openWithEvents starts from an old database, because only those have rollups. Its one old
+// event belongs to project 3, which the tests do not ask about.
+func openWithEvents(t *testing.T) (*postgres.Store, *pgx.Conn) {
 	t.Helper()
 	ctx := t.Context()
 	url := postgrestest.NewDatabase(t)
+	postgrestest.Exec(t, url, postgrestest.OldTable+
+		`INSERT INTO events VALUES (3, '2026-09-01Z', now(), gen_random_uuid(), 'view', 'ann', '{}')`)
 	store, err := postgres.Open(ctx, url, 4, metrics.New())
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +72,7 @@ func openWithEvents(t *testing.T) (*postgres.Store, *pgx.Conn, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close(context.Background()) })
-	return store, db, url
+	return store, db
 }
 
 // readRollups returns every row of both tables as text.
@@ -87,14 +91,14 @@ func readRollups(t *testing.T, db *pgx.Conn) []string {
 }
 
 func TestRollupsMatchTheEvents(t *testing.T) {
-	_, db, _ := openWithEvents(t)
+	_, db := openWithEvents(t)
 	kept := readRollups(t, db)
 	var events, counted int
 	if err := db.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM events), (SELECT sum(events) FROM daily_counts)`).Scan(&events, &counted); err != nil {
 		t.Fatal(err)
 	}
-	if events != 3000 || counted != 3000 {
-		t.Errorf("%d events stored and %d counted, want 3000", events, counted)
+	if events != 3001 || counted != 3001 {
+		t.Errorf("%d events stored and %d counted, want 3001", events, counted)
 	}
 	if err := pgx.BeginFunc(t.Context(), db, func(tx pgx.Tx) error { return postgres.RebuildRollups(t.Context(), tx) }); err != nil {
 		t.Fatal(err)
@@ -106,7 +110,7 @@ func TestRollupsMatchTheEvents(t *testing.T) {
 
 // Every range of days, so that weeks are cut at the start, the end, both or not at all.
 func TestUsersPerWeekInAnyRange(t *testing.T) {
-	store, db, _ := openWithEvents(t)
+	store, db := openWithEvents(t)
 	for from := range testDays {
 		for to := from + 1; to <= testDays; to++ {
 			first, last := start.AddDate(0, 0, from), start.AddDate(0, 0, to)
@@ -128,22 +132,5 @@ func TestUsersPerWeekInAnyRange(t *testing.T) {
 				t.Errorf("days %d to %d: got %v, want %v", from, to, got, want)
 			}
 		}
-	}
-}
-
-// A database from before step 3 has events but no rollups.
-func TestOpenFillsMissingRollups(t *testing.T) {
-	_, db, url := openWithEvents(t)
-	want := readRollups(t, db)
-	if _, err := db.Exec(t.Context(), "DROP TABLE daily_counts, weekly_users"); err != nil {
-		t.Fatal(err)
-	}
-	store, err := postgres.Open(t.Context(), url, 1, metrics.New())
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.Close()
-	if got := readRollups(t, db); !slices.Equal(got, want) {
-		t.Errorf("got %d rollup rows, want the same %d as before", len(got), len(want))
 	}
 }

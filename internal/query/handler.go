@@ -26,21 +26,31 @@ const (
 	timeout      = 60 * time.Second
 )
 
+// Store answers the four questions.
+type Store interface {
+	EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time) ([]postgres.Bucket, error)
+	UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time) ([]postgres.Bucket, error)
+	TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, limit int) ([]postgres.ValueCount, error)
+	UserTimeline(ctx context.Context, projectID int64, distinctID string, after, before time.Time, limit int) ([]postgres.Event, error)
+}
+
 // Handler answers query requests.
 type Handler struct {
-	store    *postgres.Store
+	postgres *postgres.Store
+	events   Store
 	projects map[[sha256.Size]byte]int64
 	running  chan struct{} // holds one value for each query that runs now
 }
 
-// NewHandler loads the projects once, so checking a key costs no query. At most maxQueries
-// queries run at once, which leaves connections and CPU for storing events. Others wait.
-func NewHandler(ctx context.Context, store *postgres.Store, maxQueries int) (*Handler, error) {
-	projects, err := store.ProjectsByReadKey(ctx)
+// NewHandler loads the projects once, so checking a key costs no query. Queries go to events,
+// or to Postgres while that has events that are not copied yet. At most maxQueries run at
+// once, which leaves CPU for storing events. Others wait.
+func NewHandler(ctx context.Context, pg *postgres.Store, events Store, maxQueries int) (*Handler, error) {
+	projects, err := pg.ProjectsByReadKey(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{store: store, projects: projects, running: make(chan struct{}, maxQueries)}, nil
+	return &Handler{postgres: pg, events: events, projects: projects, running: make(chan struct{}, maxQueries)}, nil
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +96,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, response)
-	// Postgres reports a cancelled query with its own error, so ask the context.
+	// A database reports a cancelled query with its own error, so ask the context.
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "server_error", "query_timeout",
 			"the query was stopped after "+timeout.String())
@@ -94,6 +104,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		slog.Error("query failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "server_error", "error", "the query failed")
 	}
+}
+
+func (h *Handler) store() Store {
+	if h.postgres.Answering() {
+		return h.postgres
+	}
+	return h.events
 }
 
 type trendResponse struct {
@@ -124,12 +141,12 @@ func (h *Handler) trend(ctx context.Context, projectID int64, q trend) (trendRes
 		return h.breakdown(ctx, projectID, q)
 	}
 	if q.users {
-		buckets, err := h.store.UsersPerWeek(ctx, projectID, q.from, q.to)
+		buckets, err := h.store().UsersPerWeek(ctx, projectID, q.from, q.to)
 		daysSinceMonday := (int(q.from.Weekday()) + 6) % 7
 		s := fill("All events", buckets, q.from.AddDate(0, 0, -daysSinceMonday), q.to, 7)
 		return trendResponse{Results: []any{s}}, err
 	}
-	buckets, err := h.store.EventsPerDay(ctx, projectID, q.event, q.from, q.to)
+	buckets, err := h.store().EventsPerDay(ctx, projectID, q.event, q.from, q.to)
 	return trendResponse{Results: []any{fill(q.event, buckets, q.from, q.to, 1)}}, err
 }
 
@@ -151,7 +168,7 @@ func fill(label string, buckets []postgres.Bucket, from, to time.Time, stepDays 
 
 func (h *Handler) breakdown(ctx context.Context, projectID int64, q trend) (trendResponse, error) {
 	// One extra row shows whether there are more.
-	values, err := h.store.TopValues(ctx, projectID, q.event, q.property, q.from, q.to, q.limit+1)
+	values, err := h.store().TopValues(ctx, projectID, q.event, q.property, q.from, q.to, q.limit+1)
 	response := trendResponse{Results: []any{}, HasMore: len(values) > q.limit}
 	for _, v := range values[:min(len(values), q.limit)] {
 		response.Results = append(response.Results,
@@ -169,7 +186,7 @@ type timelineResponse struct {
 }
 
 func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (timelineResponse, error) {
-	events, err := h.store.UserTimeline(ctx, projectID, q.distinctID, q.after, q.before, q.limit+1)
+	events, err := h.store().UserTimeline(ctx, projectID, q.distinctID, q.after, q.before, q.limit+1)
 	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.limit, Limit: q.limit}
 	for _, e := range events[:min(len(events), q.limit)] {
 		values := map[string]any{

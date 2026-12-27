@@ -6,17 +6,18 @@ One command reloads the data, runs a benchmark three times and saves what it mea
 make bench RUN=ingest
 ```
 
-This deletes every event in the local database. If the table has events, the first run
+This deletes every event in the local databases. If the table has events, the first run
 stops until you add `REPLACE=1`.
 
 | `RUN` | Question | How |
 |---|---|---|
 | `ingest` | What event rate holds? | One event per request, doubling the rate every 60 s until it fails |
 | `batch` | Do bigger requests help? | The same with 10 and 100 events per request |
-| `queries` | How slow is each query at this data size? | Each query alone: once with empty caches, then 100 times |
+| `queries` | How slow is each query at this data size? Also times a breakdown by `browser` | Each query alone: once with empty caches, then 100 times |
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
+| `outage` | Is anything lost while ClickHouse is down? | Three minutes at `RATE`. ClickHouse is killed after the first and started again after the second |
 
-Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (3), `STAGE` (60s),
+Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
 
 To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
@@ -25,7 +26,8 @@ shows what waiting for the disk costs. It can lose acknowledged events in a cras
 is not a setting to keep. `WRITERS` (4) and `MAX_BATCH` (1000) set how many batches are
 written at once and the most events in one. `BATCH_WAIT` (`0s`, no added wait) is how long
 the first event of a batch may wait for others, such as `10ms`. `MAX_QUERIES` (4) is how many
-queries run at once, so that they leave CPU for storing events. `report.json` records all six.
+queries run at once, so that they leave CPU for storing events. `report.json` records all
+of these.
 
 A wait also lowers what the client can send: 256 connections that each wait 10 ms are at
 most 25,600 requests a second. Raise `CONNECTIONS` to see past that.
@@ -35,29 +37,6 @@ behind, raise it, and compare only runs that used the same value.
 
 `REPEAT_EVERY=20` sends every 20th request a second time instead of a new one, as a
 client does that got no answer. Each of its events must still be stored once.
-
-## Comparing indexes
-
-The server creates three indexes on events for queries, two chosen in
-[step 1](../docs/step-1/README.md) and one in [step 3](../docs/step-3/README.md).
-`INDEXES` adds candidates for one run, to measure what another index gains for reads and
-costs for writes:
-
-```bash
-make bench RUN=queries INDEXES=unique_users REPLACE=1
-make bench RUN=ingest INDEXES=unique_users START=6400 MAX_RATE=51200 REPLACE=1
-```
-
-`START` skips the low rates, so this ramp has four stages at most. Compare it only with
-runs that used the same `START`: the skipped stages would have added events to the table.
-
-The candidates are listed in [`internal/bench/indexes.go`](../internal/bench/indexes.go).
-The one there now was rejected in step 1. To repeat step 1's comparison of each
-index alone, check out commit `e1c5a3a`, where the server creates none.
-
-Each load removes the candidates it was not asked for. All indexes exist before the rows,
-so they grow by inserts as they would in use, and loading takes longer. `report.json`
-lists the indexes a run had, with their sizes.
 
 ## Where the load comes from
 
@@ -75,7 +54,7 @@ CLIENT=ssh SSH_HOST=user@other-machine SERVER_BIND=192.168.1.10 bench/run.sh ing
 
 `SERVER_BIND` is this machine's own address on the network. **While the run lasts, anyone
 on that network can reach the server**, and its keys are public, so use a network you
-trust. Postgres, Prometheus and the client's metrics go through SSH and stay private.
+trust. The databases, Prometheus and the client's metrics go through SSH and stay private.
 `SSH_OPTS` adds options to `ssh`.
 
 Every run first times 500 requests that never reach the database, one at a time. The
@@ -104,11 +83,13 @@ If a firewall blocks that, allow port 9467 from Docker's networks or add `MONITO
 - Every query answer is compared with the expected one.
 - After an ingest run, the rows in Postgres are counted. A run fails if there are fewer
   than the server acknowledged, or more than were sent. An event sent twice counts once.
-  The daily counts must add up to the same number.
-- Writers wait for each other when they add to the same daily count. `series.csv` shows it
-  twice: as the time of the stage `rollup_counts`, and as sessions waiting for `Lock:`.
-- Loading fills the rollup tables in one go after the events, so they start out more
-  tightly packed than if they had grown with them.
+- It then waits until every event is in ClickHouse, which `report.json` records as
+  `catch_up_seconds`. Both databases must hold the same number of events and the same
+  `uuid`s, for each project and week.
+- Loading writes to Postgres directly. The server then copies the events to ClickHouse the
+  way it copies those from before an upgrade: in ranges of the table, not by transaction.
+- Postgres drops no old weeks during a benchmark (`KEEP_WEEKS=0`), because the data is from
+  July to September 2026.
 - `queries` empties the operating system's cache for all of Docker, using a privileged
   container.
 
@@ -118,12 +99,12 @@ Each run gets a folder in `bench/out/results/`, which git ignores:
 
 | File | Holds |
 |---|---|
-| `report.json` | Results, with hardware, commit, dataset and Postgres settings |
+| `report.json` | Results, with hardware, commit, dataset and the settings and sizes of both databases |
 | `requests-<stage>.csv.gz` | Every request: scheduled time, latency and result |
 | `series.csv` | The main dashboard series, one row per second |
-| `plan-<query>.txt` | How Postgres ran each query, from warm query runs |
+| `plan-<query>.txt` | What ClickHouse read for each query, from warm query runs |
 
 Published numbers come from `report.json`. The dashboard link printed after a run
-explains them: it shows load, latency, Postgres and the machine on one time axis, with
+explains them: it shows load, latency, both databases and the machine on one time axis, with
 each run marked by name. The timeline at the top shows when each run started and ended,
 and the "Benchmark stages" switch marks the stages too.

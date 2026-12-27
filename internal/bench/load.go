@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
@@ -18,26 +19,22 @@ const maxEvents = days * 24 * 60 * 60 * 1000
 
 // Dataset describes what was loaded and holds the queries that check it.
 type Dataset struct {
-	Seed       uint64 `json:"seed"`
-	Events     int    `json:"events"`
-	Digest     string `json:"digest"`
-	TableBytes int64  `json:"table_bytes"` // without indexes
-	// RollupBytes is the size of both rollup tables with their indexes.
-	RollupBytes int64   `json:"rollup_bytes"`
-	Indexes     []Index `json:"indexes"`
-	Checks      []Check `json:"checks"`
+	Seed       uint64  `json:"seed"`
+	Events     int     `json:"events"`
+	Digest     string  `json:"digest"`
+	TableBytes int64   `json:"table_bytes"` // in Postgres, without indexes
+	Indexes    []Index `json:"indexes"`     // in Postgres
+	Checks     []Check `json:"checks"`
 }
 
 // ErrNotEmpty is returned when loading would delete events.
 var ErrNotEmpty = errors.New("the events table is not empty")
 
 // Load fills the events table with a dataset. It writes with COPY, not through the
-// API, which would take hours for a large one. Existing events are deleted if
-// replace is set. The table gets the named candidate indexes and loses the others.
-func Load(ctx context.Context, databaseURL string, seed uint64, count int, indexes []string, replace bool, progress func(int)) (*Dataset, error) {
-	if err := checkIndexNames(indexes); err != nil {
-		return nil, err
-	}
+// API, which would take hours for a large one. Existing events are deleted from both
+// databases if replace is set. No server may be running. The next one copies the events
+// to ClickHouse.
+func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, count int, replace bool, progress func(int)) (*Dataset, error) {
 	if count < 1 || count > maxEvents {
 		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
 	}
@@ -50,6 +47,14 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 		return nil, err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
+	columns, err := clickhouse.Open(clickHouseURL, 1, metrics.New())
+	if err != nil {
+		return nil, err
+	}
+	defer columns.Close()
+	if err := columns.CreateTable(ctx); err != nil {
+		return nil, fmt.Errorf("create ClickHouse table: %w", err)
+	}
 
 	g := NewGenerator(seed, count)
 	a := newAnswers(g)
@@ -58,23 +63,22 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM events)").Scan(&exists); err != nil {
 			return err
 		}
-		if exists && !replace {
+		copied, err := columns.Count(ctx)
+		if err != nil {
+			return err
+		}
+		if (exists || copied > 0) && !replace {
 			return ErrNotEmpty
 		}
-		if err := postgres.CreateWeeks(ctx, tx, firstDay, firstDay.AddDate(0, 0, days)); err != nil {
+		if err := postgres.StartLoad(ctx, tx, firstDay, firstDay.AddDate(0, 0, days)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "TRUNCATE events"); err != nil {
-			return err
-		}
-		// Indexes are created before the rows, so they grow by inserts as they would
-		// in use. Building them afterwards would pack them tighter.
-		if err := setIndexes(ctx, tx, indexes); err != nil {
+		if err := columns.Truncate(ctx); err != nil {
 			return err
 		}
 		loaded := 0
-		_, err := tx.CopyFrom(ctx, pgx.Identifier{"events"},
-			[]string{"project_id", "timestamp", "received_at", "uuid", "event", "distinct_id", "properties"},
+		_, err = tx.CopyFrom(ctx, pgx.Identifier{"events"},
+			[]string{"project_id", "timestamp", "received_at", "uuid", "event", "distinct_id", "properties", "stored_xid"},
 			pgx.CopyFromFunc(func() ([]any, error) {
 				e := g.Next()
 				if e == nil {
@@ -85,24 +89,23 @@ func Load(ctx context.Context, databaseURL string, seed uint64, count int, index
 					progress(loaded)
 				}
 				return []any{ids[e.Project], e.Timestamp, e.ReceivedAt, pgtype.UUID{Bytes: e.UUID, Valid: true},
-					eventNames[e.Name], e.DistinctID(), e.Properties}, nil
+					eventNames[e.Name], e.DistinctID(), e.Properties, uint64(0)}, nil
 			}))
 		if err != nil {
 			return err
 		}
-		return postgres.RebuildRollups(ctx, tx)
+		return postgres.FinishLoad(ctx, tx)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("load events: %w", err)
 	}
 	// Every run then starts from the same state: visibility and statistics are set.
-	if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events, daily_counts, weekly_users"); err != nil {
+	if _, err := conn.Exec(ctx, "VACUUM (ANALYZE) events"); err != nil {
 		return nil, fmt.Errorf("vacuum: %w", err)
 	}
 
 	d := &Dataset{Seed: seed, Events: count, Digest: g.Digest()}
-	if err := conn.QueryRow(ctx, `SELECT (SELECT sum(pg_table_size(relid))::bigint FROM pg_partition_tree('events')),
-		pg_total_relation_size('daily_counts') + pg_total_relation_size('weekly_users')`).Scan(&d.TableBytes, &d.RollupBytes); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT sum(pg_table_size(relid))::bigint FROM pg_partition_tree('events')`).Scan(&d.TableBytes); err != nil {
 		return nil, err
 	}
 	if d.Indexes, err = readIndexes(ctx, conn); err != nil {

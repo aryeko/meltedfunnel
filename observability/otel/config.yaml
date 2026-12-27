@@ -23,8 +23,9 @@ receivers:
           SELECT xact_commit AS commits,
                  (SELECT wal_bytes::bigint FROM pg_stat_wal) AS wal,
                  (SELECT sum(pg_total_relation_size(relid)) FROM pg_partition_tree('events'))::bigint
-                     + pg_total_relation_size('daily_counts')
-                     + pg_total_relation_size('weekly_users') AS size
+                     -- These exist only until an upgrade from step 3 is finished.
+                     + coalesce(pg_total_relation_size(to_regclass('daily_counts')), 0)
+                     + coalesce(pg_total_relation_size(to_regclass('weekly_users')), 0) AS size
           FROM pg_stat_database WHERE datname = current_database()
         metrics:
           - { metric_name: pg.commits, value_column: commits, value_type: int, data_type: sum, monotonic: true, aggregation: cumulative }
@@ -42,7 +43,7 @@ receivers:
                  calls, total_exec_time / 1000 AS seconds
           FROM pg_stat_statements
           WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-            AND query ~ '\m(events|weekly_users)\M' AND query !~ 'pg_'
+            AND query ~ '\m(events|weekly_users|copy_state)\M' AND query !~ 'pg_'
           ORDER BY total_exec_time DESC LIMIT 20
         metrics:
           - { metric_name: pg.statement.calls, value_column: calls, value_type: int, data_type: sum, monotonic: true, aggregation: cumulative, attribute_columns: [query_id, query] }

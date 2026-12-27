@@ -10,9 +10,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/metrics"
 )
 
 // ingestSeedOffset makes a run send other events than the dataset holds, but the same
@@ -22,6 +26,7 @@ const ingestSeedOffset = 1_000_000
 // Runner runs one benchmark and saves what it measured.
 type Runner struct {
 	DatabaseURL   string
+	ClickHouseURL string
 	ServerURL     string
 	PrometheusURL string // empty when monitoring is off
 	MetricsAddr   string
@@ -39,6 +44,7 @@ type Runner struct {
 	source    source
 	client    *http.Client
 	telemetry *telemetry
+	columns   *clickhouse.Store
 	report    Report
 }
 
@@ -59,7 +65,9 @@ type Report struct {
 	Digest        string            `json:"digest"`
 	Postgres      string            `json:"postgres"`
 	Settings      map[string]string `json:"postgres_settings"` // those not at their default
-	Indexes       []Index           `json:"indexes"`           // on the events table, when the run started
+	Indexes       []Index           `json:"indexes"`           // on the events table in Postgres, when the run started
+
+	ClickHouse *clickhouse.Info `json:"clickhouse"` // when the run ended
 
 	// Network times requests that the server answers without the database, sent one
 	// at a time before the run. It is the part of every latency that is not work.
@@ -75,11 +83,13 @@ type Report struct {
 	// Stored counts the new rows. It must be at least Acknowledged and at most Sent,
 	// which count an event once even if it was sent twice. An event can be stored
 	// without its answer arriving in time.
-	RepeatEvery  int           `json:"repeat_every,omitzero"`
-	Acknowledged int           `json:"acknowledged,omitzero"`
-	Sent         int           `json:"sent,omitzero"`
-	Stored       int           `json:"stored,omitzero"`
-	Queries      []QueryResult `json:"queries,omitzero"`
+	RepeatEvery  int `json:"repeat_every,omitzero"`
+	Acknowledged int `json:"acknowledged,omitzero"`
+	Sent         int `json:"sent,omitzero"`
+	Stored       int `json:"stored,omitzero"`
+	// CatchUp is how long copying to ClickHouse took after the last event was sent.
+	CatchUp float64       `json:"catch_up_seconds,omitzero"`
+	Queries []QueryResult `json:"queries,omitzero"`
 }
 
 // Ramp doubles the ingest rate until a stage fails or the rate passes maxRate.
@@ -108,7 +118,7 @@ func (r *Runner) Ramp(ctx context.Context, start, maxRate, batch int, stage time
 // Warm times each query alone with its data cached where it fits.
 func (r *Runner) Warm(ctx context.Context) (*Report, error) {
 	return r.run(ctx, "queries-warm", false, func() error {
-		for _, name := range QueryNames {
+		for _, name := range slices.Concat(QueryNames, []string{browserQuery}) {
 			end := r.telemetry.begin(r.id, name, 0)
 			// One run first, not counted, to fill the cache.
 			if _, err := r.queries(ctx, []string{name}, 1, 1, queryBudget); err != nil {
@@ -189,6 +199,10 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 		return nil, fmt.Errorf("server not reachable: %w", err)
 	}
 	var err error
+	if r.columns, err = clickhouse.Open(r.ClickHouseURL, 1, metrics.New()); err != nil {
+		return nil, err
+	}
+	defer r.columns.Close()
 	if r.report.Network, err = r.checkNetwork(ctx); err != nil {
 		return nil, fmt.Errorf("network check: %w", err)
 	}
@@ -215,6 +229,20 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 	fmt.Printf("run %s\n  %-12s %s\n", r.id, "network", r.report.Network)
 	runErr := body()
 	r.report.Ended = time.Now().UTC()
+	if ingests {
+		// Part of the run, so that the saved series show it.
+		catchUp, err := WaitUntilCopied(ctx, r.DatabaseURL)
+		runErr = errors.Join(runErr, err)
+		r.report.CatchUp = catchUp.Seconds()
+		r.report.Ended = time.Now().UTC()
+		fmt.Printf("  %-12s %.1f s\n", "catching up", r.report.CatchUp)
+		if err == nil {
+			runErr = errors.Join(runErr, CompareDatabases(ctx, r.DatabaseURL, r.ClickHouseURL))
+		}
+	}
+	if r.report.ClickHouse, err = r.columns.Describe(ctx); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("describe ClickHouse: %w", err))
+	}
 
 	// Whatever happened, keep what was measured.
 	if ingests {
@@ -274,19 +302,13 @@ func (r *Runner) checkNetwork(ctx context.Context) (Latency, error) {
 	return summarize(samples), nil
 }
 
-// countEvents also checks that the daily counts add up to the number of events.
 func (r *Runner) countEvents(ctx context.Context) (n int, err error) {
 	conn, err := pgx.Connect(ctx, r.DatabaseURL)
 	if err != nil {
 		return 0, err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	var counted int
-	err = conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM events),
-		(SELECT coalesce(sum(events), 0)::bigint FROM daily_counts)`).Scan(&n, &counted)
-	if err == nil && counted != n {
-		err = fmt.Errorf("%d events are stored, but the daily counts add up to %d", n, counted)
-	}
+	err = conn.QueryRow(ctx, `SELECT count(*) FROM events`).Scan(&n)
 	return n, err
 }
 

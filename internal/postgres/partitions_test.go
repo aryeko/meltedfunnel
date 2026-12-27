@@ -129,14 +129,7 @@ func TestOpenPartitionsAnOldDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(context.WithoutCancel(ctx))
-	// The events table of step 2.
-	_, err = db.Exec(ctx, `
-		CREATE TABLE events (
-			project_id bigint NOT NULL, timestamp timestamptz NOT NULL, received_at timestamptz NOT NULL,
-			uuid uuid NOT NULL, event text NOT NULL, distinct_id text NOT NULL, properties jsonb NOT NULL);
-		CREATE INDEX events_trend ON events (project_id, event, timestamp);
-		CREATE INDEX events_unique_users ON events (project_id, date_trunc('week', timestamp, 'UTC'), distinct_id, timestamp);
-		CREATE UNIQUE INDEX events_project_uuid ON events (project_id, uuid);
+	_, err = db.Exec(ctx, postgrestest.OldTable+`
 		INSERT INTO events SELECT 1, at::timestamptz, now(), ('00000000-0000-0000-0000-0000000000' || id)::uuid, 'view', 'ann', '{}'
 		FROM (VALUES ('01', '1999-01-01Z'), ('02', '2026-10-04 23:59Z'), ('03', '2026-10-05Z')) v(id, at)`)
 	if err != nil {
@@ -156,14 +149,24 @@ func TestOpenPartitionsAnOldDatabase(t *testing.T) {
 	if got := len(readRollups(t, db)); got != 3+3 {
 		t.Errorf("%d rollup rows, want 3 counts and 3 users", got)
 	}
-	// Each of the four indexes must exist in every partition, and nothing else be left.
+	// Every week is listed for copying. The event in events_default can still move, so it
+	// has a transaction number instead.
+	var weeks, numbered int
+	err = db.QueryRow(ctx, `SELECT (SELECT count(*) FROM copy_old_weeks), (SELECT count(*) FROM events WHERE stored_xid > '0')`).Scan(&weeks, &numbered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if weeks != 2 || numbered != 1 {
+		t.Errorf("%d weeks are listed and %d events numbered, want 2 and 1", weeks, numbered)
+	}
+	// Each of the five indexes must exist in every partition, and nothing else be left.
 	var indexes, tables int
 	err = db.QueryRow(ctx, `SELECT count(*), (SELECT count(*) FROM pg_tables WHERE tablename LIKE 'events%')
 		FROM pg_indexes WHERE tablename LIKE 'events\_%'`).Scan(&indexes, &tables)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if indexes != 4*3 || tables != 1+3 {
-		t.Errorf("%d partition indexes and %d tables, want 12 and 4", indexes, tables)
+	if indexes != 5*3 || tables != 1+3 {
+		t.Errorf("%d partition indexes and %d tables, want 15 and 4", indexes, tables)
 	}
 }
