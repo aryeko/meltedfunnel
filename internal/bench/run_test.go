@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
@@ -25,7 +26,7 @@ func TestJudge(t *testing.T) {
 			samples[i] = sample{at: time.Duration(i) * 60 * time.Millisecond, latency: 5 * time.Millisecond, ok: 1}
 			change(i, &samples[i])
 		}
-		return judge(samples, 1, time.Minute)
+		return judge(samples, 1, 0, time.Minute)
 	}
 	tests := []struct {
 		name   string
@@ -66,6 +67,27 @@ func TestJudge(t *testing.T) {
 	}
 	if s := stage(func(_ int, s *sample) { s.lag = 30 * time.Millisecond }); !s.Invalid {
 		t.Error("a slow generator was not noticed")
+	}
+}
+
+// An event that was sent twice must count once, whichever answer arrived.
+func TestCountsRepeatedEventsOnce(t *testing.T) {
+	samples := make([]sample, 12)
+	for i := range samples {
+		samples[i].ok = 10
+	}
+	const every = 4
+	// Request 4 copies request 2, and 8 copies 5.
+	if a, b := original(4, every), original(8, every); a != 2 || b != 5 {
+		t.Fatalf("requests 4 and 8 copy %d and %d, want 2 and 5", a, b)
+	}
+	samples[2].ok = 0 // no answer, but its copy was acknowledged
+	samples[5].ok = 0 // neither was acknowledged
+	samples[8].ok = 0
+	samples[11].ok, samples[11].unsent = 0, true
+	s := judge(samples, 10, every, time.Minute)
+	if s.Repeated != 20 || s.Sent != 90 || s.Acknowledged != 80 || s.OK != 80 {
+		t.Errorf("repeated %d, sent %d, acknowledged %d, ok %d; want 20, 90, 80, 80", s.Repeated, s.Sent, s.Acknowledged, s.OK)
 	}
 }
 
@@ -176,7 +198,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	}
 	t.Cleanup(store.Close)
 	mux := http.NewServeMux()
-	captures, err := capture.NewHandler(ctx, store, m)
+	captures, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +216,21 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ramp.OK != 600 || ramp.Stored != 600 {
-		t.Errorf("acknowledged %d and stored %d, want 600", ramp.OK, ramp.Stored)
+	if ramp.Acknowledged != 600 || ramp.Stored != 600 {
+		t.Errorf("acknowledged %d and stored %d, want 600", ramp.Acknowledged, ramp.Stored)
 	}
+	// Another seed, because each run sends the same events and these are stored now.
+	dataset.Seed++
+	r.RepeatEvery = 5
+	repeats, err := r.Ramp(ctx, 400, 400, 2, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := repeats.Ingest[0]; s.Repeated != 78 || repeats.Stored != 400-78 {
+		t.Errorf("%d events repeated and %d stored, want 78 and 322", s.Repeated, repeats.Stored)
+	}
+	r.RepeatEvery = 0
+	dataset.Seed++
 	mixed, err := r.Mixed(ctx, 100, []int{2}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -205,8 +239,8 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(warm.Indexes) != 3 || warm.Indexes[0].Name != "candidate_unique_users" || warm.Indexes[0].Bytes == 0 {
-		t.Errorf("report has indexes %+v, want candidate_unique_users and the server's 2", warm.Indexes)
+	if len(warm.Indexes) != 4 || warm.Indexes[0].Name != "candidate_unique_users" || warm.Indexes[0].Bytes == 0 {
+		t.Errorf("report has indexes %+v, want candidate_unique_users and the server's 3", warm.Indexes)
 	}
 	if ramp.Network.Samples != networkSamples {
 		t.Errorf("network check has %d samples", ramp.Network.Samples)

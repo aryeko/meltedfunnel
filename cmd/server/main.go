@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/query"
@@ -31,9 +32,21 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	poolSize, err := strconv.ParseInt(env("POOL_SIZE", "16"), 10, 32)
-	if err != nil || poolSize < 1 {
-		return fmt.Errorf("POOL_SIZE must be a whole number from 1")
+	poolSize, err := positive("POOL_SIZE", "16")
+	if err != nil {
+		return err
+	}
+	writers, err := positive("WRITERS", "4")
+	if err != nil {
+		return err
+	}
+	maxBatch, err := positive("MAX_BATCH", "1000")
+	if err != nil {
+		return err
+	}
+	wait, err := time.ParseDuration(env("BATCH_WAIT", "0s"))
+	if err != nil || wait < 0 {
+		return errors.New("BATCH_WAIT must be a duration such as 10ms, or 0s")
 	}
 	m := metrics.New()
 	store, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"), int32(poolSize), m)
@@ -50,7 +63,7 @@ func run() error {
 			return fmt.Errorf("create development project: %w", err)
 		}
 	}
-	captureHandler, err := capture.NewHandler(ctx, store, m)
+	captureHandler, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, writers, maxBatch, wait, m), m)
 	if err != nil {
 		return fmt.Errorf("load projects: %w", err)
 	}
@@ -91,6 +104,14 @@ func run() error {
 		err = errors.Join(err, s.Shutdown(shutdown))
 	}
 	return err
+}
+
+func positive(name, fallback string) (int, error) {
+	n, err := strconv.ParseInt(env(name, fallback), 10, 32)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("%s must be a whole number from 1", name)
+	}
+	return int(n), nil
 }
 
 func env(name, fallback string) string {

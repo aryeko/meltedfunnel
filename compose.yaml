@@ -36,8 +36,14 @@ services:
   server:
     build: { context: ., target: server }
     environment:
-      DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel
-      POOL_SIZE: "16"
+      # DB_PARAMS sets Postgres settings for the server's sessions, for diagnosis only.
+      DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel${DB_PARAMS:+?$DB_PARAMS}
+      POOL_SIZE: ${POOL_SIZE:-16}
+      # How many batches are written at once, the most events in one, and how long its
+      # first event may wait for others.
+      WRITERS: ${WRITERS:-4}
+      MAX_BATCH: ${MAX_BATCH:-1000}
+      BATCH_WAIT: ${BATCH_WAIT:-0s}
       # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
@@ -61,15 +67,16 @@ services:
       PROMETHEUS_URL: ${BENCH_PROMETHEUS_URL-http://prometheus:9090}
       GIT_COMMIT: ${GIT_COMMIT:-}
       HOST_INFO: ${HOST_INFO:-}
-      CLIENT_INFO: in Docker, on the same machine
+      CLIENT_INFO: in Docker, on the same machine, ${BENCH_CPUS:-4} CPUs
+      SERVER_SETTINGS: ${SERVER_SETTINGS:-}
     # Files it writes then belong to whoever ran make.
     user: ${BENCH_USER:-1000:1000}
     volumes:
       - ./bench/out:/data
     depends_on:
       postgres: { condition: service_healthy }
-    cpus: 4
-    mem_limit: 2g
+    cpus: ${BENCH_CPUS:-4}
+    mem_limit: 4g
 
   # Monitoring is capped at 2 CPUs and 2 GB in total, so it cannot take over a run.
   # Reads container CPU, memory and disk use from Docker's API, and activity from

@@ -15,8 +15,9 @@ import (
 const (
 	StageRead     = "read"     // reading the request body
 	StageValidate = "validate" // parsing and checking the events
-	StageAcquire  = "acquire"  // waiting for a database connection, once per request
-	StageInsert   = "insert"   // one insert and its commit, once per event
+	StageQueue    = "queue"    // the first event of a batch waiting for a writer, once per batch
+	StageAcquire  = "acquire"  // waiting for a database connection, once per batch
+	StageInsert   = "insert"   // one insert and its commit, once per batch
 )
 
 // StageExecute is running a query and reading its rows. It follows StageAcquire.
@@ -37,6 +38,8 @@ type Metrics struct {
 	inFlight prometheus.Gauge
 	stages   *prometheus.HistogramVec
 	events   *prometheus.CounterVec
+	batches  prometheus.Histogram
+	repeats  prometheus.Counter
 	queries  *prometheus.HistogramVec
 }
 
@@ -52,10 +55,14 @@ func New() *Metrics {
 			"Time spent in each stage of a capture request.", "stage"),
 		events: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mf_capture_events_total", Help: "Events received, by result."}, []string{"result"}),
+		batches: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "mf_ingest_batch_events", Help: "Events in each batch.", NativeHistogramBucketFactor: 1.1}),
+		repeats: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "mf_ingest_duplicates_total", Help: "Events skipped because they were already stored."}),
 		queries: histogram("mf_query_stage_duration_seconds",
 			"Time spent in each stage of a query.", "query", "stage"),
 	}
-	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.queries,
+	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.batches, m.repeats, m.queries,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -84,6 +91,19 @@ func (m *Metrics) ObserveQuery(query, stage string, start time.Time) {
 
 // CountEvent records the result of one event.
 func (m *Metrics) CountEvent(result string) { m.events.WithLabelValues(result).Inc() }
+
+// ObserveBatch records the size of one batch.
+func (m *Metrics) ObserveBatch(events int) { m.batches.Observe(float64(events)) }
+
+// CountDuplicates adds events that were already stored.
+func (m *Metrics) CountDuplicates(events int) { m.repeats.Add(float64(events)) }
+
+// WatchQueue reports how many events wait for a writer, read at every scrape.
+func (m *Metrics) WatchQueue(length func() int) {
+	m.registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "mf_ingest_queue_events", Help: "Events waiting for a writer."},
+		func() float64 { return float64(length()) }))
+}
 
 // WatchPool reports the connection pool, read at every scrape.
 func (m *Metrics) WatchPool(stat func() (inUse, size int32)) {

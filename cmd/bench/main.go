@@ -62,11 +62,15 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	maxRate := flags.Int("max", 409_600, "highest rate, in events per second")
 	batch := flags.Int("batch", 1, "events in each request")
 	connections := flags.Int("connections", 256, "most ingest requests open at once")
+	repeatEvery := flags.Int("repeat-every", 0, "send every n-th request a second time instead of a new one")
 	rate := flags.Int("rate", 0, "events per second for a mixed run")
 	clients := flags.String("clients", "1,4,16", "query clients for each stage of a mixed run")
 	name := flags.String("query", "", "query for a cold run: "+strings.Join(bench.QueryNames, ", "))
 	flags.Parse(args)
 
+	if *repeatEvery < 0 || *repeatEvery == 1 {
+		return errors.New("-repeat-every must be at least 2, or 0 for no repeats")
+	}
 	if *connections < 1 {
 		return errors.New("-connections must be at least 1")
 	}
@@ -85,6 +89,8 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		Host:          os.Getenv("HOST_INFO"),
 		Client:        os.Getenv("CLIENT_INFO"),
 		Connections:   *connections,
+		Server:        os.Getenv("SERVER_SETTINGS"),
+		RepeatEvery:   *repeatEvery,
 	}
 	var report *bench.Report
 	switch command {

@@ -16,6 +16,7 @@ RATE=${RATE:-}
 MAX_RATE=${MAX_RATE:-409600}
 CLIENT=${CLIENT:-docker}
 CONNECTIONS=${CONNECTIONS:-256}
+REPEAT_EVERY=${REPEAT_EVERY:-0}
 
 case $run in
   ingest | batch | queries) ;;
@@ -32,6 +33,8 @@ fi'
 export BENCH_USER="$(id -u):$(id -g)"
 export GIT_COMMIT="$(git describe --always --dirty --abbrev=12)"
 export HOST_INFO="$(sh -c "$describe_machine"); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
+export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s}
+export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT"
 mkdir -p bench/out
 
 case $CLIENT in
@@ -80,6 +83,7 @@ client_env() {
     METRICS_ADDR=127.0.0.1:9467
     GIT_COMMIT="$GIT_COMMIT"
     HOST_INFO="$HOST_INFO"
+    SERVER_SETTINGS="$SERVER_SETTINGS"
   )
 }
 
@@ -146,14 +150,14 @@ for ((i = 1; i <= REPEATS; i++)); do
   case $run in
     ingest)
       load
-      measure ingest -connections "$CONNECTIONS" -batch 1 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 1 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     batch)
       load
-      measure ingest -connections "$CONNECTIONS" -batch 10 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 10 -start "${START:-100}" -stage "$STAGE" -max "$MAX_RATE"
       load
       # 100 events a second would be one request a second: too few for a p99.
-      measure ingest -connections "$CONNECTIONS" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
+      measure ingest -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -batch 100 -start "${START:-400}" -stage "$STAGE" -max "$MAX_RATE"
       ;;
     queries)
       for query in trend unique_users breakdown timeline; do
@@ -164,7 +168,7 @@ for ((i = 1; i <= REPEATS; i++)); do
       ;;
     mixed)
       load
-      measure mixed -connections "$CONNECTIONS" -rate "$RATE" -stage "$STAGE"
+      measure mixed -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -rate "$RATE" -stage "$STAGE"
       ;;
   esac
 done

@@ -3,12 +3,16 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 and 1 are done. The dashboard for end users comes later.
+**Status:** steps 0 to 2 are done. The dashboard for end users comes later.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
 | [0](docs/step-0/README.md) | One Postgres table, one insert per event | 25,600 events/s | 1.3 s |
 | [1](docs/step-1/README.md) | Two indexes | 12,800 events/s | 0.3 s |
+| [2](docs/step-2/README.md) | Many events per commit; a retry is stored once | 51,200 events/s | Not measured again |
+
+Step 2 gave the load client 8 CPUs instead of 4. Measured the same way, step 1 held
+25,600 events/s.
 
 Each step has a git tag, such as `step-0`, and a write-up with its results.
 
@@ -39,7 +43,12 @@ curl http://localhost:8000/i/v1/analytics/events \
 ```
 
 The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/capture-v1).
-`ok` means the event was committed to Postgres.
+`ok` means the event was committed to Postgres. Events from all requests are committed
+together in batches.
+
+Retrying is safe: a project stores each `uuid` once, and later copies are answered `ok`
+and skipped. A database that already holds duplicates, from a version before this rule,
+stops the server from starting until they are deleted.
 
 Count events per day:
 

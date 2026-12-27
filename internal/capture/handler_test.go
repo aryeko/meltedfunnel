@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aryeko/meltedfunnel/internal/capture"
+	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
@@ -45,7 +46,7 @@ func setup(t *testing.T) env {
 	if err := store.EnsureProject(ctx, "Test", token, "test_read_key"); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := capture.NewHandler(ctx, store, m)
+	handler, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,12 +229,13 @@ func TestDropsOnlyTheBadEvent(t *testing.T) {
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := results(t, post(e.handler, batch(event(id1, tt.field, tt.value), event(id2))))
+			good := fmt.Sprintf("019a0000-0000-7000-8000-%012d", 100+i) // a new event each time
+			got := results(t, post(e.handler, batch(event(id1, tt.field, tt.value), event(good))))
 			if got[id1] != (eventResult{Result: "drop", Details: tt.details}) {
 				t.Errorf("bad event: %+v, want drop %s", got[id1], tt.details)
 			}
-			if got[id2] != (eventResult{Result: "ok"}) {
-				t.Errorf("good event: %+v", got[id2])
+			if got[good] != (eventResult{Result: "ok"}) {
+				t.Errorf("good event: %+v", got[good])
 			}
 			if n := e.stored(t); n != i+1 {
 				t.Errorf("%d events stored, want %d", n, i+1)
@@ -262,10 +264,31 @@ func TestDuplicates(t *testing.T) {
 		t.Errorf("%d events stored, want 1", n)
 	}
 
-	// Step 0 does not deduplicate across requests. Step 2 changes this.
-	results(t, post(e.handler, batch(event(id1))))
-	if n := e.stored(t); n != 2 {
-		t.Errorf("%d events stored after a repeated request, want 2", n)
+	// A retry is ok, and changes nothing.
+	got = results(t, post(e.handler, batch(event(id1, "event", `"changed"`), event(id2))))
+	if got[id1] != (eventResult{Result: "ok"}) || got[id2] != (eventResult{Result: "ok"}) {
+		t.Errorf("results of a retry = %+v", got)
+	}
+	var changed int
+	if err := e.db.QueryRow(t.Context(), "SELECT count(*) FROM events WHERE event = 'changed'").Scan(&changed); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.stored(t); n != 2 || changed != 0 {
+		t.Errorf("%d events stored and %d changed after a retry, want 2 and 0", n, changed)
+	}
+
+	// Another project may use the same uuid.
+	if err := e.store.EnsureProject(t.Context(), "Other", "other_token", "other_read_key"); err != nil {
+		t.Fatal(err)
+	}
+	m := metrics.New()
+	other, err := capture.NewHandler(t.Context(), e.store, ingest.NewWriter(e.store, 1, 100, 0, m), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results(t, post(other, batch(event(id1)), "Authorization", "Bearer other_token"))
+	if n := e.stored(t); n != 3 {
+		t.Errorf("%d events stored after another project used the uuid, want 3", n)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
@@ -23,7 +24,8 @@ const Path = "/i/v1/analytics/events"
 
 const maxBodyBytes = 10 << 20
 
-// Results an event can have. "ok" means its insert was committed.
+// Results an event can have. "ok" means it is committed, by
+// this request or an earlier one with the same uuid.
 const (
 	resultOK    = "ok"
 	resultDrop  = "drop"
@@ -38,18 +40,18 @@ type result struct {
 
 // Handler answers capture requests.
 type Handler struct {
-	store    *postgres.Store
+	writer   *ingest.Writer
 	projects map[[sha256.Size]byte]int64
 	metrics  *metrics.Metrics
 }
 
 // NewHandler loads the projects once, so checking a token costs no query.
-func NewHandler(ctx context.Context, store *postgres.Store, m *metrics.Metrics) (*Handler, error) {
+func NewHandler(ctx context.Context, store *postgres.Store, writer *ingest.Writer, m *metrics.Metrics) (*Handler, error) {
 	projects, err := store.ProjectsByToken(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{store: store, projects: projects, metrics: m}, nil
+	return &Handler{writer: writer, projects: projects, metrics: m}, nil
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +83,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var lastErr error
 	failed := 0
-	for i, err := range h.store.InsertEach(r.Context(), b.events) {
+	for i, err := range h.writer.Write(r.Context(), b.events) {
 		res := b.results[b.events[i].UUID]
 		switch {
 		case err == nil:

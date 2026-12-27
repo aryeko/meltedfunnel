@@ -19,6 +19,22 @@ stops until you add `REPLACE=1`.
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `INDEXES` (none), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
 
+To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
+`DB_PARAMS` sets Postgres settings for its sessions. `DB_PARAMS=synchronous_commit=off`
+shows what waiting for the disk costs. It can lose acknowledged events in a crash, so it
+is not a setting to keep. `WRITERS` (4) and `MAX_BATCH` (1000) set how many batches are
+written at once and the most events in one. `BATCH_WAIT` (`0s`, no added wait) is how long
+the first event of a batch may wait for others, such as `10ms`. `report.json` records all five.
+
+A wait also lowers what the client can send: 256 connections that each wait 10 ms are at
+most 25,600 requests a second. Raise `CONNECTIONS` to see past that.
+
+`BENCH_CPUS` (4) caps the client in Docker. If a run is invalid because the generator fell
+behind, raise it, and compare only runs that used the same value.
+
+`REPEAT_EVERY=20` sends every 20th request a second time instead of a new one, as a
+client does that got no answer. Each of its events must still be stored once.
+
 ## Comparing indexes
 
 The server creates two indexes on events, chosen in [step 1](../docs/step-1/README.md).
@@ -85,7 +101,7 @@ Prometheus cannot reach a client outside Docker yet, so add `MONITORING=0` there
 - A p99 needs at least 100 samples.
 - Every query answer is compared with the expected one.
 - After an ingest run, the rows in Postgres are counted. A run fails if there are fewer
-  than the server acknowledged.
+  than the server acknowledged, or more than were sent. An event sent twice counts once.
 - `queries` empties the operating system's cache for all of Docker, using a privileged
   container.
 
