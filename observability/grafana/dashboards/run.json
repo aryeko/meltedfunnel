@@ -13,8 +13,8 @@
     {
       "id": 30,
       "type": "stat",
-      "title": "Stored per second",
-      "description": "Events answered with ok. The latest value in the time range. Published numbers come from report.json.",
+      "title": "Peak stored per second",
+      "description": "The highest rate of events answered with ok in the time range. Published numbers come from report.json.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -47,7 +47,7 @@
         "wideLayout": true,
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "max"
           ],
           "fields": "",
           "values": false
@@ -61,7 +61,7 @@
             "uid": "prometheus"
           },
           "expr": "sum(rate(mf_capture_events_total{result=\"ok\"}[$__rate_interval]))",
-          "legendFormat": "Stored per second"
+          "legendFormat": "Peak stored per second"
         }
       ],
       "gridPos": {
@@ -916,7 +916,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1124,7 +1126,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1320,7 +1324,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1640,7 +1646,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1697,7 +1705,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -2525,7 +2535,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -2689,7 +2701,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -2853,7 +2867,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -3035,7 +3051,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",

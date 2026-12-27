@@ -262,7 +262,7 @@ flowchart TB
 
 ### The dashboard
 
-One dashboard on a shared time axis. The top shows the latest values, with ingest and query p99 in red when they pass the limits of 250 ms and 1 s, and a bar for each run. The rows below follow an event through the system:
+One dashboard on a shared time axis. The top shows the peak rate stored and the latest values of the rest, with ingest and query p99 in red when they pass the limits of 250 ms and 1 s, and a bar for each run. The rows below follow an event through the system:
 
 | Row | Shows | Question it answers |
 | --- | --- | --- |
