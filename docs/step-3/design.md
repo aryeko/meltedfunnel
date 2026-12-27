@@ -2,8 +2,6 @@
 
 Dec 27, 2026 · Arye
 
-> **Draft.** Step 3 is still being measured. The decision rules may change, and the results are not filled in yet.
-
 ## Problem
 
 Reads still starve writes, because every query counts raw events again. Step 2’s batching fixed the case that [step 1](../step-1/README.md) failed: with four query clients on 10M events, it stores 12,789 of 12,800 events per second. With 16 clients it stores only 576, and queries are slow well before that (one run).
@@ -46,6 +44,11 @@ Arye chose the recommended option for C1 to C4 on 2026-12-27 (“ok keep it as i
 | C2 | When are totals updated? | In the same transaction as the events | A background job every minute | Always exact, and late events need no special case. The risk: writers wait for each other on popular totals |
 | C3 | How are weekly users counted? | One row per user and week, exact | HyperLogLog, a small sketch that can be merged but only estimates | Exact fits the current checks. The catch: a month still needs the user lists of its weeks |
 | C4 | How do retries stay deduplicated with partitions? | Unique on `(project_id, uuid, timestamp)` | A separate table of recent uuids | Costs no extra table. It relies on a retry sending the same timestamp, as a resent request does |
+
+Two more came up during the runs. Arye agreed to both on 2026-12-27 (“yes for both choises from step 3”):
+
+- **C5: add the `timeline` index for good.** With partitions it no longer breaks ingest, and one user’s events take 0.5 ms instead of 145.
+- **C6: run at most four queries at once.** Without a limit, 16 query clients take all of Postgres’s CPU, however fast each query is.
 
 Claude picked these smaller ones, and they are easy to change:
 
@@ -100,7 +103,7 @@ Runs 1 and 7 come last. Each loads 100M events with three or more indexes, which
 
 **Waiting for locks:** every run records two things about writers that need the same total. One is how long adding to `daily_counts` takes per batch, the other how many database sessions are waiting for a lock, sampled each second. If that wait is large in run 3, one extra run with a single writer shows what it costs, because a single writer has nobody to wait for.
 
-**Two more runs:** queries during writes at 51,200 events per second, on step 2’s code and then on rollups. Arye expects ingest with four clients to return to about 50,000, and a run at 12,800 cannot show that.
+**Added during step 3:** queries during writes at 51,200 events per second, on step 2’s code and then on rollups. Arye expects ingest with four clients to return to about 50,000, and a run at 12,800 cannot show that. After run 6, the query limit got its own runs at both rates, and one diagnostic run turned off parallel queries.
 
 ## Predictions
 
@@ -108,12 +111,12 @@ Arye answered on 2026-12-27, before the first run. Claude’s own guesses, below
 
 | # | Question | Arye’s prediction | Measured |
 | --- | --- | --- | --- |
-| P1 | With rollups and four query clients on 10M events, how many events per second are stored? Step 1 managed 6,100 to 6,600 of 12,800. Step 2, measured after this was asked, stores 12,789 | “i’d say it gos back to 50k”. Read as: all 12,800 are stored, and ingest is back to what it holds without queries |  |
-| P2 | Without queries, does updating totals raise, lower or not change the rate that holds? What runs out first? | “without queris it stay the same I think, read is not locking the row so it is affected only by writes”. Replaces an earlier “raise”, after misreading the question. No answer on what runs out first |  |
-| P3 | Which of the four queries gains most from rollups, and which least? | “if user timeline gets no rolluop the winner is events per day query”. Least: the user timeline |  |
-| P4 | Do weekly partitions change the four 90-day queries? In which direction? | “ill go with faster” |  |
-| P5 | With partitions, does ingest hold 12,800 with the `timeline` index at 10M? | “it should as there will be small index to update and not huge” |  |
-| P6 | With indexes but no rollups, which queries take over 1 s at 100M events? | “probably top countries first to break 1s” |  |
+| P1 | With rollups and four query clients on 10M events, how many events per second are stored? Step 1 managed 6,100 to 6,600 of 12,800. Step 2, measured after this was asked, stores 12,789 | “i’d say it gos back to 50k”. Read as: all 12,800 are stored, and ingest is back to what it holds without queries | All 12,800 stored. At 51,200/s only 27,186, so not back to 50,000 (1 run each) |
+| P2 | Without queries, does updating totals raise, lower or not change the rate that holds? What runs out first? | “without queris it stay the same I think, read is not locking the row so it is affected only by writes”. Replaces an earlier “raise”, after misreading the question. No answer on what runs out first | Lower: 25,600 held instead of 51,200, where p99 just missed (253 ms). Writers do wait for locks, but the first limit was not isolated |
+| P3 | Which of the four queries gains most from rollups, and which least? | “if user timeline gets no rolluop the winner is events per day query”. Least: the user timeline | Top countries, about 790 times faster, then events per day, about 400 times. The user timeline gains nothing |
+| P4 | Do weekly partitions change the four 90-day queries? In which direction? | “ill go with faster” | No change, except weekly users: 15 ms instead of 12 |
+| P5 | With partitions, does ingest hold 12,800 with the `timeline` index at 10M? | “it should as there will be small index to update and not huge” | Yes, it holds up to 25,600. Without partitions not even 6,400 holds |
+| P6 | With indexes but no rollups, which queries take over 1 s at 100M events? | “probably top countries first to break 1s” | Not filled in yet |
 
 **Claude’s predictions**, guesses made before any run:
 
@@ -123,3 +126,20 @@ Arye answered on 2026-12-27, before the first run. Claude’s own guesses, below
 - **P4:** the same, or slightly slower, because every query still reads all the weeks.
 - **P5:** yes, it holds 12,800.
 - **P6:** all four, because the data no longer fits in memory. Top countries is the slowest.
+
+## Results
+
+With 16 query clients on 10M events, ingest holds 12,800 events per second in three of three runs. Step 2 stored 576. The [write-up](README.md) has the tables, commands and reports.
+
+| Version | Held without queries | Stored of 12,800/s with 16 query clients |
+| --- | --- | --- |
+| Step 2 | 51,200/s, 2 of 2 runs | 576/s |
+| Rollups | 25,600/s | 2,171/s |
+| Rollups and `timeline` | Nothing, not even 6,400/s | 5,142/s |
+| Rollups, `timeline` and partitions | 25,600/s | 5,646/s |
+| The same with the query limit | 25,600/s in 1 of 2 runs, 12,800/s in the other | 12,788 to 12,797/s, 3 of 3 |
+
+- **Rollups stay.** Alone they fail the rule, because 16 clients still starve ingest. With the query limit all three parts pass, except that 25,600/s just missed in one run.
+- **Partitions stay.** With `timeline`, 25,600/s holds with them and nothing holds without.
+- **The price:** ingest without queries holds half of what step 2 did.
+- **Runs 1 and 7**, on 100M events, are not filled in yet.

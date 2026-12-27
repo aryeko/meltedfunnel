@@ -3,16 +3,20 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 to 2 are done. The dashboard for end users comes later.
+**Status:** steps 0 to 3 are done. The dashboard for end users comes later.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
 | [0](docs/step-0/README.md) | One Postgres table, one insert per event | 25,600 events/s | 1.3 s |
 | [1](docs/step-1/README.md) | Two indexes | 12,800 events/s | 0.3 s |
 | [2](docs/step-2/README.md) | Many events per commit; a retry is stored once | 51,200 events/s | Not measured again |
+| [3](docs/step-3/README.md) | Running totals, weekly partitions, a third index, 4 queries at once | 25,600 events/s | 15 ms |
 
-Step 2 gave the load client 8 CPUs instead of 4. Measured the same way, step 1 held
+From step 2 the load client has 8 CPUs instead of 4. Measured the same way, step 1 held
 25,600 events/s.
+
+Step 3 stores fewer events per second when nobody is querying, but holds 12,800 with 16
+clients querying, where step 2 stored 576. One of its three runs just missed 25,600.
 
 Each step has a git tag, such as `step-0`, and a write-up with its results.
 
@@ -46,9 +50,10 @@ The API is a subset of [PostHog's capture v1](https://posthog.com/docs/api/captu
 `ok` means the event was committed to Postgres. Events from all requests are committed
 together in batches.
 
-Retrying is safe: a project stores each `uuid` once, and later copies are answered `ok`
-and skipped. A database that already holds duplicates, from a version before this rule,
-stops the server from starting until they are deleted.
+Retrying is safe: a project stores each `uuid` and `timestamp` once, and later copies are
+answered `ok` and skipped. Send the same timestamp again when you retry. A database that
+already holds duplicates, from a version before this rule, stops the server from starting
+until they are deleted.
 
 Count events per day:
 
@@ -129,4 +134,4 @@ runs vet.
 - [Product requirements](docs/prd.md): what is being built, for whom, and what counts as done.
 - [System design](docs/system-design.md): the overall architecture, and step 0 in detail.
 - Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md) and
-  [3](docs/step-3/design.md) (draft). Step 0 has none of its own.
+  [3](docs/step-3/design.md). Step 0 has none of its own.

@@ -1,0 +1,336 @@
+{
+  "id": "20261227-073715-mixed",
+  "kind": "mixed",
+  "started": "2026-12-27T07:37:15.838763963Z",
+  "ended": "2026-12-27T07:41:18.890940089Z",
+  "commit": "step-1-5-g8dfef16f064f",
+  "host": "Apple M5 Max, 36 GB, macOS 27.3; Docker 29.10.2, 18 CPUs, 20962922496 bytes",
+  "client": "in Docker, on the same machine, 8 CPUs",
+  "server_settings": "POOL_SIZE=16 DB_PARAMS= WRITERS=4 MAX_BATCH=1000 BATCH_WAIT=0s MAX_QUERIES=4",
+  "monitoring": true,
+  "seed": 1,
+  "dataset_events": 10000000,
+  "digest": "19f099476e60e7c10ce24262a5f79002b4832547bb1850b9e39a7a26bc18ca9c",
+  "postgres": "PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "postgres_settings": {
+    "DateStyle": "ISO, MDY",
+    "TimeZone": "Etc/UTC",
+    "autovacuum_worker_slots": "16",
+    "default_text_search_config": "pg_catalog.english",
+    "dynamic_shared_memory_type": "posix",
+    "lc_messages": "en_US.utf8",
+    "lc_monetary": "en_US.utf8",
+    "lc_numeric": "en_US.utf8",
+    "lc_time": "en_US.utf8",
+    "listen_addresses": "*",
+    "log_timezone": "Etc/UTC",
+    "max_connections": "100",
+    "max_wal_size": "1GB",
+    "min_wal_size": "80MB",
+    "shared_buffers": "128MB",
+    "shared_preload_libraries": "pg_stat_statements",
+    "track_io_timing": "on",
+    "track_wal_io_timing": "on"
+  },
+  "indexes": [
+    {
+      "name": "candidate_timeline",
+      "definition": "CREATE INDEX candidate_timeline ON ONLY public.events USING btree (project_id, distinct_id, \"timestamp\", uuid)",
+      "bytes": 888479744
+    },
+    {
+      "name": "events_project_uuid",
+      "definition": "CREATE UNIQUE INDEX events_project_uuid ON ONLY public.events USING btree (project_id, uuid, \"timestamp\")",
+      "bytes": 891027456
+    },
+    {
+      "name": "events_trend",
+      "definition": "CREATE INDEX events_trend ON ONLY public.events USING btree (project_id, event, \"timestamp\")",
+      "bytes": 905584640
+    },
+    {
+      "name": "events_unique_users",
+      "definition": "CREATE INDEX events_unique_users ON ONLY public.events USING btree (project_id, date_trunc('week'::text, \"timestamp\", 'UTC'::text), distinct_id, \"timestamp\")",
+      "bytes": 760119296
+    }
+  ],
+  "network": {
+    "samples": 500,
+    "p50_ms": 0.053,
+    "p99_ms": 0.148,
+    "max_ms": 0.519
+  },
+  "connections": 256,
+  "batch": 1,
+  "ingest": [
+    {
+      "name": "0-clients",
+      "started": "2026-12-27T07:37:16.820650921Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.85,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 0.803,
+        "p99_ms": 2.851,
+        "max_ms": 33.385
+      },
+      "acknowledged": 768000,
+      "sent": 768000,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.074,
+        "max_ms": 2.349
+      },
+      "generator_cpus": 1.6846279011488967,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "1-clients",
+      "started": "2026-12-27T07:38:17.336415713Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.8,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 1.146,
+        "p99_ms": 22.7,
+        "max_ms": 104.888
+      },
+      "acknowledged": 768000,
+      "sent": 768000,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.12,
+        "max_ms": 5.231
+      },
+      "generator_cpus": 1.7881021453877621,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "4-clients",
+      "started": "2026-12-27T07:39:17.818668505Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.716666666667,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 23.273,
+        "p99_ms": 174.145,
+        "max_ms": 285.99
+      },
+      "acknowledged": 768000,
+      "sent": 768000,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.242,
+        "max_ms": 3.729
+      },
+      "generator_cpus": 1.760043306774679,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "16-clients",
+      "started": "2026-12-27T07:40:18.363113964Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12790.216666666667,
+      "events": 768000,
+      "ok": 767669,
+      "unsent": 331,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 26.083,
+        "p99_ms": 206.06,
+        "max_ms": 326.371
+      },
+      "acknowledged": 767669,
+      "sent": 767669,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.282,
+        "max_ms": 4.311
+      },
+      "generator_cpus": 1.758938556985943,
+      "failed": [],
+      "invalid": false
+    }
+  ],
+  "acknowledged": 3071669,
+  "sent": 3071669,
+  "stored": 3071669,
+  "queries": [
+    {
+      "name": "trend",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 3030,
+        "p50_ms": 0.463,
+        "p99_ms": 0.807,
+        "max_ms": 2.284
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "unique_users",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 3030,
+        "p50_ms": 17.116,
+        "p99_ms": 23.169,
+        "max_ms": 41.496
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "breakdown",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 3029,
+        "p50_ms": 0.558,
+        "p99_ms": 0.891,
+        "max_ms": 9.729
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "timeline",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 3029,
+        "p50_ms": 0.803,
+        "p99_ms": 1.394,
+        "max_ms": 3.852
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "trend",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 5268,
+        "p50_ms": 0.608,
+        "p99_ms": 49.881,
+        "max_ms": 60.28
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "unique_users",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 5269,
+        "p50_ms": 21.888,
+        "p99_ms": 77.011,
+        "max_ms": 83.588
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "breakdown",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 5266,
+        "p50_ms": 0.687,
+        "p99_ms": 44.19,
+        "max_ms": 60.601
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "timeline",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 5267,
+        "p50_ms": 0.965,
+        "p99_ms": 50.326,
+        "max_ms": 56.988
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "trend",
+      "cache": "warm",
+      "clients": 16,
+      "latency": {
+        "samples": 5251,
+        "p50_ms": 21.731,
+        "p99_ms": 91.361,
+        "max_ms": 101.8
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "unique_users",
+      "cache": "warm",
+      "clients": 16,
+      "latency": {
+        "samples": 5248,
+        "p50_ms": 85.832,
+        "p99_ms": 154.585,
+        "max_ms": 186.371
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "breakdown",
+      "cache": "warm",
+      "clients": 16,
+      "latency": {
+        "samples": 5247,
+        "p50_ms": 21.974,
+        "p99_ms": 92.065,
+        "max_ms": 108.726
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "timeline",
+      "cache": "warm",
+      "clients": 16,
+      "latency": {
+        "samples": 5250,
+        "p50_ms": 21.845,
+        "p99_ms": 92.081,
+        "max_ms": 108.73
+      },
+      "errors": [],
+      "failed": false
+    }
+  ]
+}
