@@ -102,6 +102,11 @@ Prometheus cannot reach a client outside Docker yet, so add `MONITORING=0` there
 - Every query answer is compared with the expected one.
 - After an ingest run, the rows in Postgres are counted. A run fails if there are fewer
   than the server acknowledged, or more than were sent. An event sent twice counts once.
+  The daily counts must add up to the same number.
+- Writers wait for each other when they add to the same daily count. `series.csv` shows it
+  twice: as the time of the stage `rollup_counts`, and as sessions waiting for `Lock:`.
+- Loading fills the rollup tables in one go after the events, so they start out more
+  tightly packed than if they had grown with them.
 - `queries` empties the operating system's cache for all of Docker, using a privileged
   container.
 
