@@ -98,18 +98,18 @@ func TestAnswersMatchTheServer(t *testing.T) {
 		}
 	}
 
-	// Losing one event must be noticed.
+	// A daily count that misses one event must be noticed.
 	db, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	if _, err := db.Exec(ctx, `DELETE FROM events WHERE ctid =
-		(SELECT ctid FROM events WHERE event = 'page_viewed' ORDER BY timestamp LIMIT 1)`); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE daily_counts SET events = events - 1 WHERE ctid =
+		(SELECT ctid FROM daily_counts WHERE event = 'page_viewed' ORDER BY day LIMIT 1)`); err != nil {
 		t.Fatal(err)
 	}
 	err = bench.Verify(ctx, server.URL, dataset.Checks)
 	if err == nil || !strings.Contains(err.Error(), "trend/90d/page_viewed") {
-		t.Errorf("a lost event was not noticed: %v", err)
+		t.Errorf("a wrong count was not noticed: %v", err)
 	}
 }

@@ -273,7 +273,7 @@
     {
       "type": "timeseries",
       "title": "p99 by stage",
-      "description": "Queue, acquire and insert are per batch. Insert includes the commit. The other stages are per request.",
+      "description": "Queue, acquire, insert, rollup and commit are per batch. Rollup includes waiting for rows that another writer has locked. The other stages are per request.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

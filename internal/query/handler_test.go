@@ -57,7 +57,13 @@ func setup(t *testing.T) (http.Handler, *pgx.Conn) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close(context.Background()) })
-	if _, err := db.Exec(ctx, fixture); err != nil {
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, fixture); err != nil {
+			return err
+		}
+		return postgres.RebuildRollups(ctx, tx)
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	handler, err := query.NewHandler(ctx, store)
@@ -224,7 +230,7 @@ func TestTimeoutStopsTheQueryInPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background())
-	if _, err := tx.Exec(t.Context(), "LOCK TABLE events"); err != nil {
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE daily_counts"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)

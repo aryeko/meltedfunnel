@@ -111,10 +111,9 @@ func (r *Runner) savePlans(ctx context.Context) error {
 		args []any
 	}{
 		"trend":        {postgres.EventsPerDaySQL, []any{project, eventNames[0], from, to}},
-		"unique_users": {postgres.UsersPerWeekSQL, []any{project, from, to}},
-		"breakdown": {postgres.TopValuesSQL, []any{project, eventNames[0], from, to, "country",
-			postgres.NoValue, breakdownLimit + 1}},
-		"timeline": {postgres.UserTimelineSQL, []any{project, distinctID(0), from.Add(-time.Second), to, timelineLimit + 1}},
+		"unique_users": {postgres.UsersPerWeekSQL, postgres.UsersPerWeekArgs(project, from, to)},
+		"breakdown":    {postgres.TopCountriesSQL, []any{project, eventNames[0], from, to, breakdownLimit + 1}},
+		"timeline":     {postgres.UserTimelineSQL, []any{project, distinctID(0), from.Add(-time.Second), to, timelineLimit + 1}},
 	} {
 		rows, err := conn.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS, SETTINGS) "+q.sql, q.args...)
 		if err != nil {
