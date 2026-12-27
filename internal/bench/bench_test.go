@@ -60,7 +60,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
-	handler, err := query.NewHandler(ctx, store)
+	handler, err := query.NewHandler(ctx, store, 4)
 	if err != nil {
 		t.Fatal(err)
 	}

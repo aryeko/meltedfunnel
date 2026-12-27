@@ -44,6 +44,8 @@ services:
       WRITERS: ${WRITERS:-4}
       MAX_BATCH: ${MAX_BATCH:-1000}
       BATCH_WAIT: ${BATCH_WAIT:-0s}
+      # How many queries run at once. The rest wait, so that events still get stored.
+      MAX_QUERIES: ${MAX_QUERIES:-4}
       # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
