@@ -53,8 +53,8 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 		return nil, err
 	}
 	defer columns.Close()
-	if err := columns.CreateTable(ctx); err != nil {
-		return nil, fmt.Errorf("create ClickHouse table: %w", err)
+	if err := columns.CreateTables(ctx); err != nil {
+		return nil, fmt.Errorf("create ClickHouse tables: %w", err)
 	}
 
 	g := NewGenerator(seed, count)

@@ -19,6 +19,9 @@ import (
 //go:embed schema.sql
 var schema string
 
+//go:embed links.sql
+var linksSchema string
+
 // A batch goes to ClickHouse in blocks of at most this size, which limits the memory that
 // both sides need. ClickHouse joins small blocks again before it writes them.
 const (
@@ -28,6 +31,9 @@ const (
 
 // Store is a pool of connections to one database.
 type Store struct {
+	// QueryMemory is the most memory, in bytes, that one query may use, or 0 for no limit.
+	QueryMemory int64
+
 	conn    driver.Conn
 	metrics *metrics.Metrics
 }
@@ -52,11 +58,21 @@ func Open(url string, poolSize int, m *metrics.Metrics) (*Store, error) {
 // Close closes the pool.
 func (s *Store) Close() { s.conn.Close() }
 
-// CreateTable creates the events table if it is missing.
-func (s *Store) CreateTable(ctx context.Context) error { return s.conn.Exec(ctx, schema) }
+// CreateTables creates the tables that are missing.
+func (s *Store) CreateTables(ctx context.Context) error {
+	if err := s.conn.Exec(ctx, schema); err != nil {
+		return err
+	}
+	return s.conn.Exec(ctx, linksSchema)
+}
 
-// Truncate deletes all events.
-func (s *Store) Truncate(ctx context.Context) error { return s.conn.Exec(ctx, "TRUNCATE TABLE events") }
+// Truncate deletes all events and links.
+func (s *Store) Truncate(ctx context.Context) error {
+	if err := s.conn.Exec(ctx, "TRUNCATE TABLE events"); err != nil {
+		return err
+	}
+	return s.DeleteLinks(ctx)
+}
 
 // Count returns the number of events. ClickHouse keeps it, so this reads no events.
 func (s *Store) Count(ctx context.Context) (n uint64, err error) {

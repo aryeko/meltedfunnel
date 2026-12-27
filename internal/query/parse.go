@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -8,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
 
 const (
@@ -16,19 +20,26 @@ const (
 	maxEvents       = 100
 	defaultInterval = "day"
 	displayTotals   = "ActionsBarValue"
+
+	defaultWindow     = 14 // days, as in PostHog
+	maxWindow         = 366 * 24 * time.Hour
+	defaultWeeks      = 8 // of retention, as in PostHog
+	maxRetentionWeeks = 53
 )
 
 // The accepted part of PostHog's query schema. Any other field is rejected:
 // ignoring a filter would return a wrong number that looks right.
 type (
+	dateRange struct {
+		From string `json:"date_from"`
+		To   string `json:"date_to"`
+	}
+
 	trendsQuery struct {
-		Kind      string `json:"kind"`
-		Interval  string `json:"interval"`
-		DateRange struct {
-			From string `json:"date_from"`
-			To   string `json:"date_to"`
-		} `json:"dateRange"`
-		Series []struct {
+		Kind      string    `json:"kind"`
+		Interval  string    `json:"interval"`
+		DateRange dateRange `json:"dateRange"`
+		Series    []struct {
 			Kind  string  `json:"kind"`
 			Event *string `json:"event"`
 			Math  string  `json:"math"`
@@ -53,10 +64,43 @@ type (
 			Operator string `json:"operator"`
 			Value    string `json:"value"`
 		} `json:"properties"`
-		After   string   `json:"after"`
-		Before  string   `json:"before"`
-		OrderBy []string `json:"orderBy"`
-		Limit   *int     `json:"limit"`
+		After    string   `json:"after"`
+		Before   string   `json:"before"`
+		OrderBy  []string `json:"orderBy"`
+		Limit    *int     `json:"limit"`
+		PersonID string   `json:"personId"`
+	}
+
+	funnelsQuery struct {
+		Kind      string    `json:"kind"`
+		DateRange dateRange `json:"dateRange"`
+		Series    []struct {
+			Kind  string `json:"kind"`
+			Event string `json:"event"`
+		} `json:"series"`
+		Filter struct {
+			Window    *int   `json:"funnelWindowInterval"`
+			Unit      string `json:"funnelWindowIntervalUnit"`
+			OrderType string `json:"funnelOrderType"`
+			VizType   string `json:"funnelVizType"`
+		} `json:"funnelsFilter"`
+	}
+
+	retentionQuery struct {
+		Kind      string    `json:"kind"`
+		DateRange dateRange `json:"dateRange"`
+		Filter    struct {
+			Period    string          `json:"period"`
+			Intervals *int            `json:"totalIntervals"`
+			Type      string          `json:"retentionType"`
+			Target    retentionEntity `json:"targetEntity"`
+			Returning retentionEntity `json:"returningEntity"`
+		} `json:"retentionFilter"`
+	}
+
+	retentionEntity struct {
+		ID   *string `json:"id"`
+		Type string  `json:"type"`
 	}
 )
 
@@ -74,11 +118,26 @@ type trend struct {
 type timeline struct {
 	columns       []string
 	distinctID    string
+	person        bool      // the events of all IDs of that person
 	after, before time.Time // after < timestamp < before
 	limit         int
 }
 
-// parse returns a trend or a timeline.
+// funnel is a checked FunnelsQuery.
+type funnel struct {
+	steps    []string
+	window   time.Duration
+	from, to time.Time // from <= timestamp < to
+}
+
+// retention is a checked RetentionQuery.
+type retention struct {
+	event    string
+	weeks    int       // the most weeks to return for each row
+	from, to time.Time // Mondays
+}
+
+// parse returns one of the checked queries.
 func parse(body []byte) (any, error) {
 	var envelope struct {
 		Query jsontext.Value `json:"query"`
@@ -108,8 +167,20 @@ func parse(body []byte) (any, error) {
 			return nil, err
 		}
 		return q.check()
+	case "FunnelsQuery":
+		var q funnelsQuery
+		if err := decode(envelope.Query, &q); err != nil {
+			return nil, err
+		}
+		return q.check()
+	case "RetentionQuery":
+		var q retentionQuery
+		if err := decode(envelope.Query, &q); err != nil {
+			return nil, err
+		}
+		return q.check()
 	}
-	return nil, errors.New("query.kind must be TrendsQuery or EventsQuery")
+	return nil, errors.New("query.kind must be TrendsQuery, EventsQuery, FunnelsQuery or RetentionQuery")
 }
 
 func (q *trendsQuery) check() (trend, error) {
@@ -162,16 +233,94 @@ func (q *trendsQuery) check() (trend, error) {
 		return t, errors.New("names cannot hold a NUL character")
 	}
 
-	from, errFrom := time.Parse(time.DateOnly, q.DateRange.From)
-	to, errTo := time.Parse(time.DateOnly, q.DateRange.To)
+	var err error
+	t.from, t.to, err = q.DateRange.check()
+	return t, err
+}
+
+// check returns the first midnight of the range and the one after its last day.
+func (r *dateRange) check() (from, to time.Time, err error) {
+	from, errFrom := time.Parse(time.DateOnly, r.From)
+	to, errTo := time.Parse(time.DateOnly, r.To)
 	if errFrom != nil || errTo != nil {
-		return t, errors.New("dateRange needs date_from and date_to as YYYY-MM-DD, in UTC")
+		return from, to, errors.New("dateRange needs date_from and date_to as YYYY-MM-DD, in UTC")
 	}
-	t.from, t.to = from, to.AddDate(0, 0, 1) // date_to includes its whole day
-	if !t.from.Before(t.to) || t.to.Sub(t.from) > maxDays*24*time.Hour {
-		return t, fmt.Errorf("dateRange must cover 1 to %d days", maxDays)
+	to = to.AddDate(0, 0, 1) // date_to includes its whole day
+	if !from.Before(to) || to.Sub(from) > maxDays*24*time.Hour {
+		return from, to, fmt.Errorf("dateRange must cover 1 to %d days", maxDays)
 	}
-	return t, nil
+	return from, to, nil
+}
+
+var windowUnits = map[string]time.Duration{"second": time.Second, "minute": time.Minute, "hour": time.Hour,
+	"day": 24 * time.Hour, "week": 7 * 24 * time.Hour}
+
+func (q *funnelsQuery) check() (funnel, error) {
+	var f funnel
+	if len(q.Series) < 2 || len(q.Series) > clickhouse.MaxFunnelSteps {
+		return f, fmt.Errorf("series must hold 2 to %d steps", clickhouse.MaxFunnelSteps)
+	}
+	for _, step := range q.Series {
+		if step.Kind != "EventsNode" || step.Event == "" || hasNUL(step.Event) {
+			return f, errors.New("each step must be an EventsNode with an event name")
+		}
+		f.steps = append(f.steps, step.Event)
+	}
+	if t := q.Filter.OrderType; t != "" && t != "ordered" {
+		return f, errors.New("funnelOrderType must be ordered")
+	}
+	if t := q.Filter.VizType; t != "" && t != "steps" {
+		return f, errors.New("funnelVizType must be steps")
+	}
+	n, unit := defaultWindow, cmp.Or(q.Filter.Unit, "day")
+	if q.Filter.Window != nil {
+		n = *q.Filter.Window
+	}
+	size, ok := windowUnits[unit]
+	if !ok {
+		return f, errors.New("funnelWindowIntervalUnit must be second, minute, hour, day or week")
+	}
+	if n < 1 || n > int(maxWindow/size) {
+		return f, errors.New("funnelWindowInterval must be at least 1 and at most 366 days")
+	}
+	f.window = time.Duration(n) * size
+	var err error
+	f.from, f.to, err = q.DateRange.check()
+	return f, err
+}
+
+func (q *retentionQuery) check() (retention, error) {
+	r := retention{weeks: defaultWeeks}
+	f := q.Filter
+	if f.Period != "Week" {
+		return r, errors.New("retentionFilter.period must be Week")
+	}
+	if f.Type != "retention_first_ever_occurrence" {
+		return r, errors.New("retentionType must be retention_first_ever_occurrence")
+	}
+	if f.Target.Type != "events" || f.Target.ID == nil || *f.Target.ID == "" || hasNUL(*f.Target.ID) {
+		return r, errors.New("targetEntity needs type events and an event name as id")
+	}
+	r.event = *f.Target.ID
+	if f.Returning.Type != "events" || f.Returning.ID != nil {
+		return r, errors.New("returningEntity needs type events and id null, for any event")
+	}
+	if f.Intervals != nil {
+		r.weeks = *f.Intervals
+	}
+	if r.weeks < 1 || r.weeks > maxRetentionWeeks {
+		return r, fmt.Errorf("totalIntervals must be from 1 to %d", maxRetentionWeeks)
+	}
+	from, to, err := q.DateRange.check()
+	if err != nil {
+		return r, err
+	}
+	// The whole first week counts, but not a last week that date_to cuts short.
+	r.from, r.to = postgres.WeekOf(from), postgres.WeekOf(to)
+	if !r.from.Before(r.to) {
+		return r, errors.New("dateRange must include the end of a week, a Sunday")
+	}
+	return r, nil
 }
 
 func isTotal(math string) bool { return math == "" || math == "total" }
@@ -188,14 +337,21 @@ func (q *eventsQuery) check() (timeline, error) {
 			return t, fmt.Errorf("select accepts only %s", strings.Join(columns, ", "))
 		}
 	}
-	if len(q.Properties) != 1 {
+	switch {
+	case q.PersonID != "":
+		if len(q.Properties) > 0 || hasNUL(q.PersonID) {
+			return t, errors.New("personId is any distinct_id of the person, and takes no other filter")
+		}
+		t.distinctID, t.person = q.PersonID, true
+	case len(q.Properties) != 1:
 		return t, errors.New("properties must hold exactly one filter, on distinct_id")
+	default:
+		f := q.Properties[0]
+		if f.Key != "distinct_id" || f.Type != "event_metadata" || f.Operator != "exact" || f.Value == "" || hasNUL(f.Value) {
+			return t, errors.New("the filter must be an event_metadata filter: distinct_id exact <value>")
+		}
+		t.distinctID = f.Value
 	}
-	f := q.Properties[0]
-	if f.Key != "distinct_id" || f.Type != "event_metadata" || f.Operator != "exact" || f.Value == "" || hasNUL(f.Value) {
-		return t, errors.New("the filter must be an event_metadata filter: distinct_id exact <value>")
-	}
-	t.distinctID = f.Value
 	if q.OrderBy != nil && !slices.Equal(q.OrderBy, []string{"timestamp DESC"}) {
 		return t, errors.New(`orderBy must be ["timestamp DESC"]`)
 	}

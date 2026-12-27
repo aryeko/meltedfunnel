@@ -293,6 +293,14 @@ func TestRejects(t *testing.T) {
 	h := setup(t)
 	ok := trends("2026-10-04", "2026-10-08", views)
 	bob := events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", "")
+	funnel := func(steps, filter string) string {
+		return trends("2026-10-04", "2026-10-08", `"series":[`+steps+`],"funnelsFilter":{`+filter+`}`)
+	}
+	view := `{"kind":"EventsNode","event":"view"}`
+	asFunnel := func(body string) string { return strings.Replace(body, "TrendsQuery", "FunnelsQuery", 1) }
+	retention := `{"query":{"kind":"RetentionQuery","dateRange":{"date_from":"2026-10-05","date_to":"2026-10-11"},"retentionFilter":
+		{"period":"Week","retentionType":"retention_first_ever_occurrence","targetEntity":{"id":"signup","type":"events"},
+		"returningEntity":{"id":null,"type":"events"}}}}`
 	tests := []struct {
 		name, project, authorization, body string
 		status                             int
@@ -320,6 +328,19 @@ func TestRejects(t *testing.T) {
 		{"other filter", "", "", strings.Replace(bob, `"exact"`, `"icontains"`, 1), 400, "invalid_input", "filter"},
 		{"no range", "", "", strings.Replace(bob, "2026-10-01T00:00:00Z", "", 1), 400, "invalid_input", "after and before"},
 		{"events limit", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"limit":101`), 400, "invalid_input", "limit"},
+		{"person and filter", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"personId":"ann"`), 400, "invalid_input", "personId"},
+		{"one step", "", "", asFunnel(funnel(view, "")), 400, "invalid_input", "2 to 10 steps"},
+		{"any event as a step", "", "", asFunnel(funnel(view+`,{"kind":"EventsNode"}`, "")), 400, "invalid_input", "event name"},
+		{"unordered funnel", "", "", asFunnel(funnel(view+","+view, `"funnelOrderType":"unordered"`)), 400, "invalid_input", "funnelOrderType"},
+		{"funnel over time", "", "", asFunnel(funnel(view+","+view, `"funnelVizType":"trends"`)), 400, "invalid_input", "funnelVizType"},
+		{"funnel window unit", "", "", asFunnel(funnel(view+","+view, `"funnelWindowIntervalUnit":"month"`)), 400, "invalid_input", "funnelWindowIntervalUnit"},
+		{"no funnel window", "", "", asFunnel(funnel(view+","+view, `"funnelWindowInterval":0`)), 400, "invalid_input", "funnelWindowInterval"},
+		{"long funnel window", "", "", asFunnel(funnel(view+","+view, `"funnelWindowInterval":9223372036854775807`)), 400, "invalid_input", "funnelWindowInterval"},
+		{"retention period", "", "", strings.Replace(retention, "Week", "Day", 1), 400, "invalid_input", "period"},
+		{"retention type", "", "", strings.Replace(retention, "first_ever_occurrence", "recurring", 1), 400, "invalid_input", "retentionType"},
+		{"no first event", "", "", strings.Replace(retention, `"signup"`, "null", 1), 400, "invalid_input", "targetEntity"},
+		{"one returning event", "", "", strings.Replace(retention, "null", `"view"`, 1), 400, "invalid_input", "returningEntity"},
+		{"no whole week", "", "", strings.Replace(retention, "2026-10-11", "2026-10-10", 1), 400, "invalid_input", "Sunday"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -420,6 +441,126 @@ func TestQueriesWaitForEachOther(t *testing.T) {
 	for range 2 {
 		if code := <-codes; code != http.StatusOK {
 			t.Errorf("status %d, want 200", code)
+		}
+	}
+}
+
+func TestPeople(t *testing.T) {
+	url := postgrestest.NewDatabase(t)
+	store, columns := open(t, url)
+	var batch []*postgres.Event
+	var id byte
+	add := func(project int64, who, name, at, properties string) {
+		id++
+		when, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch = append(batch, &postgres.Event{ProjectID: project, UUID: uuid.UUID{15: id}, Name: name, DistinctID: who,
+			Timestamp: when, ReceivedAt: when, Properties: []byte(properties)})
+	}
+	login := func(known, anonymous, at string) {
+		add(1, known, "$identify", at, `{"$anon_distinct_id":"`+anonymous+`"}`)
+	}
+	// Dan looks around without an account, then signs up and buys under his own ID.
+	add(1, "anon-1", "view", "2026-10-05T10:00:00Z", `{}`)
+	add(1, "dan", "signup", "2026-10-06T10:00:00Z", `{}`)
+	add(1, "dan", "order", "2026-10-12T10:00:00Z", `{}`)
+	login("dan", "anon-1", "2026-10-06T10:00:01Z")
+	// Eve does the steps in another order, so she reaches only the first, and orders too late.
+	add(1, "eve", "signup", "2026-10-05T09:00:00Z", `{}`)
+	add(1, "eve", "view", "2026-10-05T10:00:00Z", `{}`)
+	add(1, "eve", "order", "2026-10-13T10:00:00Z", `{}`)
+	// Fay views twice. The window runs from any view, not only the first.
+	add(1, "fay", "view", "2026-10-01T10:00:00Z", `{}`)
+	add(1, "fay", "view", "2026-10-13T10:00:00Z", `{}`)
+	add(1, "fay", "signup", "2026-10-14T10:00:00Z", `{}`)
+	// Eve then uses Dan's browser. Both are known, so they stay two people.
+	login("eve", "dan", "2026-10-13T11:00:00Z")
+	// The same IDs in another project are other people.
+	add(2, "anon-1", "view", "2026-10-05T10:00:00Z", `{}`)
+	add(2, "dan", "signup", "2026-10-06T10:00:00Z", `{}`)
+	if err := store.InsertBatch(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	copyAll(t, store, columns, connect(t, url))
+	h := handler(t, store, columns)
+
+	steps := func(names ...string) string {
+		var nodes []string
+		for _, name := range names {
+			nodes = append(nodes, fmt.Sprintf(`{"kind":"EventsNode","event":%q}`, name))
+		}
+		return strings.Join(nodes, ",")
+	}
+	funnel := func(from, to, filter string, names ...string) string {
+		return fmt.Sprintf(`{"query":{"kind":"FunnelsQuery","dateRange":{"date_from":%q,"date_to":%q},"series":[%s],"funnelsFilter":{%s}}}`,
+			from, to, steps(names...), filter)
+	}
+	reached := func(names []string, counts ...int) string {
+		var results []string
+		for i, name := range names {
+			results = append(results, fmt.Sprintf(`{"action_id":%q,"name":%q,"order":%d,"count":%d,"type":"events"}`, name, name, i, counts[i]))
+		}
+		return `{"results":[` + strings.Join(results, ",") + `]}`
+	}
+	buy := []string{"view", "signup", "order"}
+	week := `"funnelWindowInterval":7,"funnelWindowIntervalUnit":"day"`
+	expect(t, h, funnel("2026-10-01", "2026-10-31", week, buy...), reached(buy, 3, 2, 1))
+	// Dan's order comes exactly 7 days after his view, which is still inside. One hour is too short for any signup.
+	expect(t, h, funnel("2026-10-01", "2026-10-31", `"funnelWindowInterval":1,"funnelWindowIntervalUnit":"hour"`, buy...), reached(buy, 3, 0, 0))
+	// The order is outside the range.
+	expect(t, h, funnel("2026-10-01", "2026-10-11", week, buy...), reached(buy, 3, 1, 0))
+	// One view is not two steps.
+	twice := []string{"view", "view"}
+	expect(t, h, funnel("2026-10-01", "2026-10-31", `"funnelWindowInterval":2,"funnelWindowIntervalUnit":"week"`, twice...), reached(twice, 3, 1))
+	expect(t, h, funnel("2025-10-01", "2025-10-31", "", buy...), reached(buy, 0, 0, 0))
+
+	// Weeks start on October 5 and 12. Eve and Dan signed up in the first, Fay in the second.
+	retention := `{"query":{"kind":"RetentionQuery","dateRange":{"date_from":"2026-10-07","date_to":"2026-10-20"},"retentionFilter":
+		{"period":"Week","retentionType":"retention_first_ever_occurrence","targetEntity":{"id":"signup","type":"events"},
+		"returningEntity":{"id":null,"type":"events"}}}}`
+	expect(t, h, retention, `{"results":[
+		{"label":"Week 0","date":"2026-10-05T00:00:00Z","values":[{"label":"Week 0","count":2},{"label":"Week 1","count":2}]},
+		{"label":"Week 1","date":"2026-10-12T00:00:00Z","values":[{"label":"Week 0","count":1}]}]}`)
+	// A first signup before the range is still the first.
+	expect(t, h, strings.Replace(retention, "2026-10-07", "2026-10-12", 1), `{"results":[
+		{"label":"Week 0","date":"2026-10-12T00:00:00Z","values":[{"label":"Week 0","count":1}]}]}`)
+
+	expect(t, h, trends("2026-10-05", "2026-10-11", users), `{"hasMore":false,"results":[{"label":"All events","count":2,
+		"days":["2026-10-05"],"data":[2]}]}`)
+
+	// Any ID of a person finds all their events. The filter on distinct_id finds only its own.
+	timeline := `{"query":{"kind":"EventsQuery","select":["event","distinct_id"],"personId":%q,
+		"after":"2026-10-01T00:00:00Z","before":"2026-11-01T00:00:00Z"}}`
+	head := `{"columns":["event","distinct_id"],"offset":0,"limit":100,"hasMore":false,"results":[`
+	for _, who := range []string{"dan", "anon-1"} {
+		expect(t, h, fmt.Sprintf(timeline, who), head+`["order","dan"],["$identify","dan"],["signup","dan"],["view","anon-1"]]}`)
+	}
+	expect(t, h, fmt.Sprintf(timeline, "fay"), head+`["signup","fay"],["view","fay"],["view","fay"]]}`)
+	expect(t, h, fmt.Sprintf(timeline, "nobody"), head+`]}`)
+
+	columns.QueryMemory = 1 << 10
+	w := post(t.Context(), h, "1", "Bearer key_1", retention)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "query_memory_limit") {
+		t.Errorf("over the memory limit: %d %s", w.Code, w.Body)
+	}
+}
+
+// While Postgres still answers, it cannot answer these.
+func TestWaitsForTheUpgrade(t *testing.T) {
+	h, _ := setupOld(t)
+	for _, body := range []string{
+		`{"query":{"kind":"FunnelsQuery","dateRange":{"date_from":"2026-10-01","date_to":"2026-10-31"},
+			"series":[{"kind":"EventsNode","event":"view"},{"kind":"EventsNode","event":"signup"}]}}`,
+		`{"query":{"kind":"RetentionQuery","dateRange":{"date_from":"2026-10-05","date_to":"2026-10-11"},"retentionFilter":
+			{"period":"Week","retentionType":"retention_first_ever_occurrence","targetEntity":{"id":"signup","type":"events"},
+			"returningEntity":{"id":null,"type":"events"}}}}`,
+		`{"query":{"kind":"EventsQuery","select":["event"],"personId":"bob","after":"2026-10-01T00:00:00Z","before":"2026-11-01T00:00:00Z"}}`,
+	} {
+		w := post(t.Context(), h, "1", "Bearer key_1", body)
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "upgrading") {
+			t.Errorf("status %d: %s", w.Code, w.Body)
 		}
 	}
 }

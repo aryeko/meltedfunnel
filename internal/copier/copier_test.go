@@ -156,7 +156,7 @@ func TestRepeatsAnUnfinishedBatch(t *testing.T) {
 		FROM generate_series(1, $1) i`, total-2); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.to.CreateTable(t.Context()); err != nil {
+	if err := d.to.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for attempt := range 2 {

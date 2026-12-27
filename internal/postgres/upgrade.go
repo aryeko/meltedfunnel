@@ -130,7 +130,7 @@ func StartLoad(ctx context.Context, tx pgx.Tx, from, to time.Time) error {
 		return ErrCopying
 	}
 	_, err := tx.Exec(ctx, `
-		TRUNCATE events, copy_old_weeks, copy_state;
+		TRUNCATE events, person_links, copy_old_weeks, copy_state;
 		INSERT INTO copy_state DEFAULT VALUES`)
 	if err != nil {
 		return err

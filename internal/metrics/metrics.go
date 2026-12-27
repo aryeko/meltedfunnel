@@ -35,6 +35,8 @@ const (
 	QueryUniqueUsers = "unique_users"
 	QueryBreakdown   = "breakdown"
 	QueryTimeline    = "timeline"
+	QueryFunnel      = "funnel"
+	QueryRetention   = "retention"
 )
 
 // Metrics holds the server's collectors in their own registry.
@@ -51,6 +53,7 @@ type Metrics struct {
 	copied      prometheus.Counter
 	copyBatches prometheus.Histogram
 	copyDelay   prometheus.Histogram
+	logins      *prometheus.CounterVec
 	// oldestUncopied is when the oldest event that waits to be copied was received, in
 	// microseconds since 1970, or 0 if none waits.
 	oldestUncopied atomic.Int64
@@ -81,9 +84,11 @@ func New() *Metrics {
 		copyDelay: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name: "mf_copy_delay_seconds", NativeHistogramBucketFactor: 1.1,
 			Help: "From receiving an event to having it in ClickHouse, where queries see it."}),
+		logins: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mf_logins_total", Help: "Logins that name a second ID, by what they did."}, []string{"result"}),
 	}
 	// Read at every scrape, so it also rises while copying is stuck.
-	m.registry.MustRegister(m.copied, m.copyBatches, m.copyDelay, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+	m.registry.MustRegister(m.copied, m.copyBatches, m.copyDelay, m.logins, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "mf_copy_lag_seconds", Help: "Age of the oldest event that is not in ClickHouse yet."},
 		func() float64 {
 			oldest := m.oldestUncopied.Load()
@@ -146,6 +151,9 @@ func (m *Metrics) ObserveCopy(start, visible time.Time, events int, received []t
 		m.copyDelay.Observe(visible.Sub(t).Seconds())
 	}
 }
+
+// CountLogins adds logins that had one result.
+func (m *Metrics) CountLogins(result string, n int) { m.logins.WithLabelValues(result).Add(float64(n)) }
 
 // WatchQueue reports how many events wait for a writer, read at every scrape.
 func (m *Metrics) WatchQueue(length func() int) {
