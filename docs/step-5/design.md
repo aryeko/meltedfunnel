@@ -95,7 +95,7 @@ SELECT level, count() FROM (
 
 ### What changed while building
 
-The first version used `windowFunnel`’s mode `strict_once`, which also keeps one event from counting twice. The first run at 10M events stopped it: a funnel over the 10 most common events hit the memory limit of 1.5 GB in 8 of 20 projects, and in 13 with logins. With 5 steps the most was 0.1 GB. [The code](https://github.com/ClickHouse/ClickHouse/blob/26.8/src/AggregateFunctions/AggregateFunctionWindowFunnel.cpp) explains it: this mode keeps every combination of a person’s events that could still complete the funnel, so one busy person is enough. The default mode keeps one time per step.
+The first version used `windowFunnel`’s mode `strict_once`, which also keeps one event from counting twice. The first run at 10M events stopped it: a funnel over the 10 most common events hit the memory limit of 1.5 GB in 8 of 20 projects, and in 13 with logins. With 5 steps the most was 0.1 GB. [The code](https://github.com/ClickHouse/ClickHouse/blob/26.8/src/AggregateFunctions/AggregateFunctionWindowFunnel.cpp) explains it: both modes first collect a person’s matching events. Then `strict_once` lists every combination of them that could still complete the funnel, so one busy person is enough, while the default mode goes through them once and keeps one time per step.
 
 ### The retention query
 
