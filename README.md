@@ -216,6 +216,8 @@ server is converted when the server starts, and its events are then copied to th
 - **Both, or two Keepers, stop:** events are still accepted and wait in Postgres.
 - **A server dies with a batch that the other one had not fetched yet:** charts stop updating until
   the server is back or replaced. The events are still in Postgres, and are copied from there.
+- **Only a server that is still being filled is up:** queries return an error, not a number that
+  leaves out events.
 - **Postgres is still a single server.** While it is down, no new events are accepted.
 
 On one machine this protects against a lost container or volume, not a lost machine. For that,

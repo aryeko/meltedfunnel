@@ -216,8 +216,9 @@ func (p *proxy) set(down bool) {
 	}
 }
 
-func TestSurvivesLosingEitherServer(t *testing.T) {
-	base, servers := newCopies(t)
+// newProxies returns url with every server behind a proxy that can cut it off.
+func newProxies(t *testing.T, base string) (string, []*proxy) {
+	t.Helper()
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +230,13 @@ func TestSurvivesLosingEitherServer(t *testing.T) {
 		proxies, addrs = append(proxies, p), append(addrs, p.listener.Addr().String())
 	}
 	u.Host = strings.Join(addrs, ",")
-	store := openStore(t, u.String())
+	return u.String(), proxies
+}
+
+func TestSurvivesLosingEitherServer(t *testing.T) {
+	base, servers := newCopies(t)
+	url, proxies := newProxies(t, base)
+	store := openStore(t, url)
 	if err := store.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -346,5 +353,34 @@ func TestBusyServerIsNotDown(t *testing.T) {
 	}
 	if servers != 2 {
 		t.Errorf("%d servers have a metric", servers)
+	}
+}
+
+// Only a server that lacks events is left. It may answer if it lacks the newest ones, but not
+// if it could lack any others.
+func TestLeavesNoOldEventsOut(t *testing.T) {
+	base, servers := newCopies(t)
+	url, proxies := newProxies(t, base)
+	before := openStore(t, url)
+	if err := before.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	insert(t, before, "a:1", 0, 10)
+	exec(t, servers[1], "SYSTEM STOP FETCHES events")
+	insert(t, openStore(t, serversOf(t, base)[0]), "a:2", 10, 10)
+	time.Sleep(7500 * time.Millisecond) // until it counts as behind
+	proxies[0].set(true)
+	if n, err := before.Count(t.Context()); err != nil || n != 10 {
+		t.Errorf("%d events, %v, want the 10 that the server has", n, err)
+	}
+	// This one never saw the server with all events, like after a restart.
+	after := openStore(t, url)
+	if n, err := after.Count(t.Context()); err == nil {
+		t.Errorf("counted %d events on a server that lacks some", n)
+	}
+	exec(t, servers[1], "SYSTEM START FETCHES events")
+	eventually(t, servers[1], "events", 20)
+	if n, err := after.Count(t.Context()); err != nil || n != 20 {
+		t.Errorf("%d events, %v, once the server has all 20", n, err)
 	}
 }

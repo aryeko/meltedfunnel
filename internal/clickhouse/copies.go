@@ -43,6 +43,9 @@ type node struct {
 	busy   atomic.Int32 // queries running now
 	state  atomic.Int32
 	empty  atomic.Bool // it is up, but tables are missing
+	// complete says that it had all events once, and has not been down since. If it is behind,
+	// it lacks the newest events. Any other server that is behind can lack old ones.
+	complete atomic.Bool
 }
 
 // What the last check found.
@@ -89,6 +92,11 @@ func (s *Store) check(ctx context.Context) {
 				return
 			}
 			n.empty.Store(err == nil && tables < 2)
+			if state == ready {
+				n.complete.Store(true)
+			} else if err != nil || tables < 2 {
+				n.complete.Store(false)
+			}
 			n.become(state, err)
 			s.metrics.SetCopy(n.addr, state == ready)
 		})
@@ -111,7 +119,7 @@ func (n *node) become(state int32, err error) {
 }
 
 // inOrder returns the servers, the best one for a query first: one that is up to date, with
-// the fewest queries. Servers that seem down come last, because the check may be old.
+// the fewest queries.
 func (s *Store) inOrder() []*node {
 	type choice struct {
 		n           *node
@@ -131,20 +139,39 @@ func (s *Store) inOrder() []*node {
 	return nodes
 }
 
-// on runs do with the best server, and with the next one if that server stops meanwhile.
-func (s *Store) on(ctx context.Context, do func(driver.Conn) error) (err error) {
+// on runs do with the best server, and with the next one if that server stops meanwhile. It
+// returns an error rather than ask a server that would leave out old events.
+func (s *Store) on(ctx context.Context, do func(driver.Conn) error) error {
+	if len(s.nodes) == 1 {
+		return do(s.nodes[0].conn)
+	}
+	done, err := s.try(ctx, do)
+	if !done {
+		// The last check may be old, or there was none yet.
+		s.check(ctx)
+		done, err = s.try(ctx, do)
+	}
+	if !done {
+		return errors.Join(errors.New("no ClickHouse server is up and has all events"), err)
+	}
+	return err
+}
+
+// try reports whether a server gave an answer or a final error.
+func (s *Store) try(ctx context.Context, do func(driver.Conn) error) (done bool, err error) {
 	for _, n := range s.inOrder() {
+		if state := n.state.Load(); state != ready && (state != behind || !n.complete.Load()) {
+			continue
+		}
 		n.busy.Add(1)
 		err = do(n.conn)
 		n.busy.Add(-1)
 		if err == nil || ctx.Err() != nil || !unavailable(err) {
-			return err
+			return true, err
 		}
-		if len(s.nodes) > 1 {
-			n.become(down, err)
-		}
+		n.become(down, err)
 	}
-	return err
+	return false, err
 }
 
 // unavailable reports whether another server may still answer.
