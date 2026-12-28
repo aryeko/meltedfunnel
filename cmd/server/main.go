@@ -17,6 +17,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/copier"
+	"github.com/aryeko/meltedfunnel/internal/demo"
 	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
@@ -84,6 +85,12 @@ func run() error {
 			return fmt.Errorf("create development project: %w", err)
 		}
 	}
+	if env("DEMO_DATA", "0") == "1" {
+		// Before the handlers, because they read the projects once.
+		if err := addDemo(ctx, store); err != nil {
+			return err
+		}
+	}
 	captureHandler, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, writers, maxBatch, wait, m), m)
 	if err != nil {
 		return fmt.Errorf("load projects: %w", err)
@@ -132,6 +139,19 @@ func run() error {
 	defer cancel()
 	for _, s := range servers {
 		err = errors.Join(err, s.Shutdown(shutdown))
+	}
+	return err
+}
+
+// addDemo creates the demo project the first time.
+func addDemo(ctx context.Context, store *postgres.Store) error {
+	id, created, err := store.CreateProjectWith(ctx, "Demo", "mf_demo_read_key", func() []*postgres.Event { return demo.Events(time.Now()) })
+	if errors.Is(err, postgres.ErrUpgrading) {
+		slog.Warn("no demo data yet: restart the server once all events are copied to ClickHouse")
+		return nil
+	}
+	if err == nil {
+		slog.Info("demo project", "id", id, "created", created)
 	}
 	return err
 }
