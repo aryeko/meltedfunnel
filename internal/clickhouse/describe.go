@@ -53,7 +53,7 @@ func (s *Store) Describe(ctx context.Context) (*Info, error) {
 // Explain returns which parts of the table a query reads, and what running it once took.
 func (s *Store) Explain(ctx context.Context, sql string, args ...any) ([]string, error) {
 	line := func(rows driver.Rows) (l string, err error) { return l, rows.Scan(&l) }
-	plan, err := collect(ctx, s.conn, line, "EXPLAIN indexes = 1 "+sql, args...)
+	plan, err := collect(s.limited(ctx), s.conn, line, "EXPLAIN indexes = 1 "+sql, args...)
 	if err != nil {
 		return nil, err
 	}
