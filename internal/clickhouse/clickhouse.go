@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -34,8 +35,9 @@ type Store struct {
 	// QueryMemory is the most memory, in bytes, that one query may use, or 0 for no limit.
 	QueryMemory int64
 
-	conn    driver.Conn
-	metrics *metrics.Metrics
+	conn      driver.Conn
+	metrics   *metrics.Metrics
+	converted atomic.Bool // whether no events are left in the old table
 }
 
 // Open prepares a pool. It does not connect, so a server can start and store events while
@@ -68,15 +70,17 @@ func (s *Store) CreateTables(ctx context.Context) error {
 
 // Truncate deletes all events and links.
 func (s *Store) Truncate(ctx context.Context) error {
-	if err := s.conn.Exec(ctx, "TRUNCATE TABLE events"); err != nil {
-		return err
+	for _, sql := range []string{"DROP TABLE IF EXISTS events", "TRUNCATE TABLE events_v2"} {
+		if err := s.conn.Exec(ctx, sql); err != nil {
+			return err
+		}
 	}
 	return s.DeleteLinks(ctx)
 }
 
 // Count returns the number of events. ClickHouse keeps it, so this reads no events.
 func (s *Store) Count(ctx context.Context) (n uint64, err error) {
-	err = s.conn.QueryRow(ctx, "SELECT count() FROM events").Scan(&n)
+	err = s.conn.QueryRow(ctx, "SELECT count() FROM events_v2").Scan(&n)
 	return n, err
 }
 
@@ -84,16 +88,20 @@ func (s *Store) Count(ctx context.Context) (n uint64, err error) {
 // were. If a batch with this token was stored before, completely or in part, only what is
 // missing is stored. That needs read to give the same events in the same order.
 func (s *Store) Insert(ctx context.Context, token string, read func(func(*postgres.Event) error) error) (events uint64, err error) {
-	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
-		"insert_deduplication_token": token,
-		// Tokens belong to blocks, so blocks must not depend on timing or on settings
-		// that someone changes between two attempts.
-		"async_insert": 0, "max_insert_threads": 1,
-		"min_insert_block_size_rows": 1 << 20, "min_insert_block_size_bytes": 256 << 20,
-		// Wrong clocks can spread one batch over all 192 months.
-		"max_partitions_per_insert_block": 0,
-	}))
-	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO events (project_id, event, timestamp, received_at, uuid, distinct_id, properties)")
+	var split splitter
+	return s.insert(ctx, "events_v2", clickhouse.Settings{"insert_deduplication_token": token}, read, split.column)
+}
+
+// insert stores events in a table, with what properties makes of the JSON text of each event.
+func (s *Store) insert(ctx context.Context, table string, settings clickhouse.Settings, read func(func(*postgres.Event) error) error, properties func([]byte) (any, error)) (events uint64, err error) {
+	// Tokens belong to blocks, so blocks must not depend on timing or on settings that
+	// someone changes between two attempts.
+	settings["async_insert"], settings["max_insert_threads"] = 0, 1
+	settings["min_insert_block_size_rows"], settings["min_insert_block_size_bytes"] = 1<<20, 256<<20
+	// Wrong clocks can spread one batch over all 192 months.
+	settings["max_partitions_per_insert_block"] = 0
+	batch, err := s.conn.PrepareBatch(clickhouse.Context(ctx, clickhouse.WithSettings(settings)),
+		"INSERT INTO "+table+" (project_id, event, timestamp, received_at, uuid, distinct_id, properties)")
 	if err != nil {
 		return 0, err
 	}
@@ -102,7 +110,11 @@ func (s *Store) Insert(ctx context.Context, token string, read func(func(*postgr
 	err = read(func(e *postgres.Event) error {
 		events++
 		bytes += len(e.Properties)
-		if err := batch.Append(uint64(e.ProjectID), e.Name, e.Timestamp, e.ReceivedAt, uuid.UUID(e.UUID), e.DistinctID, e.Properties); err != nil {
+		column, err := properties(e.Properties)
+		if err != nil {
+			return fmt.Errorf("properties of event %s: %w", e.UUID, err)
+		}
+		if err := batch.Append(uint64(e.ProjectID), e.Name, e.Timestamp, e.ReceivedAt, uuid.UUID(e.UUID), e.DistinctID, column); err != nil {
 			return err
 		}
 		if batch.Rows() < maxBlockEvents && bytes < maxBlockBytes {
@@ -123,7 +135,7 @@ const weekSQL = `toDate32(timestamp) - (toDayOfWeek(timestamp) - 1)`
 
 // CountWeek counts the events of one week.
 func (s *Store) CountWeek(ctx context.Context, week time.Time) (n uint64, err error) {
-	err = s.conn.QueryRow(ctx, `SELECT count() FROM events
+	err = s.conn.QueryRow(ctx, `SELECT count() FROM events_v2
 		WHERE timestamp >= toDateTime64($1, 6, 'UTC') AND timestamp < toDateTime64($2, 6, 'UTC')`,
 		day(week), day(week.AddDate(0, 0, 7))).Scan(&n)
 	return n, err
@@ -138,7 +150,7 @@ func (s *Store) WeekCounts(ctx context.Context) ([]postgres.WeekCount, error) {
 		return w, err
 	}, `SELECT project_id, `+weekSQL+` AS week, count(),
 			groupBitXor(reinterpretAsInt64(reverse(substring(UUIDStringToNum(toString(uuid)), 9))))
-		FROM events GROUP BY project_id, week ORDER BY project_id, week`)
+		FROM events_v2 GROUP BY project_id, week ORDER BY project_id, week`)
 }
 
 func collect[T any](ctx context.Context, conn driver.Conn, scan func(driver.Rows) (T, error), sql string, args ...any) ([]T, error) {

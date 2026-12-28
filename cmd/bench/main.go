@@ -229,6 +229,9 @@ func verify(ctx context.Context, file string) error {
 	if err != nil {
 		return err
 	}
+	if err := bench.WaitUntilConverted(ctx, os.Getenv("CLICKHOUSE_URL")); err != nil {
+		return err
+	}
 	took, err := bench.WaitUntilCopied(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return err

@@ -136,7 +136,7 @@ func writeError(w http.ResponseWriter, err error) {
 			Detail: "the query was stopped after " + timeout.String()})
 	case errors.Is(err, context.Canceled):
 		slog.Debug("the client went away", "error", err)
-	case errors.Is(err, errUpgrading):
+	case errors.Is(err, errUpgrading), errors.Is(err, clickhouse.ErrConverting):
 		api.WriteError(w, &api.Error{Status: http.StatusServiceUnavailable, Kind: "server_error", Code: "upgrading",
 			Detail: "this query works once all events from before the upgrade are copied"})
 	case errors.Is(err, clickhouse.ErrTooMuchMemory):
