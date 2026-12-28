@@ -71,24 +71,25 @@ cd meltedfunnel &amp;&amp; make demo</code><button class="copy" type="button">Co
 
 <section class="band" id="run">
   <div class="run">
-    <div class="intro"><h2>Running in one command</h2><p class="soft">You need Docker and make. The demo project comes with 26 weeks of a made-up app, so there is something to look at before you send anything.</p><p class="soft">The API follows PostHog’s event and query format, in a smaller version. <a href="https://github.com/aryeko/meltedfunnel#readme">Read the docs</a></p></div>
+    <div class="intro"><h2>Running in one command</h2><p class="soft">You need Docker with at least 4 CPUs, and make. The demo project comes with 26 weeks of a made-up app, so there is something to look at before you send anything.</p><p class="soft">An event you send yourself shows up about a second later, in the project Development.</p><p class="soft">The API follows PostHog’s event and query format, in a smaller version. <a href="https://github.com/aryeko/meltedfunnel#readme">Read the docs</a></p></div>
     <div>
       <div class="code"><header>Start it <button class="copy" type="button">Copy</button></header><pre tabindex="0"><code>git clone https://github.com/aryeko/meltedfunnel
 cd meltedfunnel
 make demo
 
 # open http://localhost:8000
-# the password is melted-funnel</code></pre></div>
-      <div class="code"><header>Send an event <button class="copy" type="button">Copy</button></header><pre tabindex="0"><code>curl http://localhost:8000/i/v1/analytics/events \
+# the password is melted-funnel, the project is Demo</code></pre></div>
+      <div class="code"><header>Send an event <button class="copy" type="button">Copy</button></header><pre tabindex="0"><code>now=$(date -u +%FT%TZ)
+curl http://localhost:8000/i/v1/analytics/events \
   -H 'Authorization: Bearer mf_dev_token' \
   -H 'Content-Type: application/json' \
   -d '{
-    "created_at": "2026-12-26T12:00:00Z",
+    "created_at": "'$now'",
     "batch": [{
       "event": "signed_up",
       "uuid": "019b5a00-0000-7000-8000-000000000001",
       "distinct_id": "user_123",
-      "timestamp": "2026-12-26T12:00:00Z",
+      "timestamp": "'$now'",
       "properties": {"country": "IL"}
     }]
   }'</code></pre></div>
