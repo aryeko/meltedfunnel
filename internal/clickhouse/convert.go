@@ -55,13 +55,18 @@ func (s *Store) checkConverted(ctx context.Context) error {
 
 // Convert moves all events from the old table to the new one, except those that skip
 // returns true for, which are deleted. It goes month by month, and an old month is dropped
-// only once the new table has it. So it can be stopped at any time and called again, and
-// needs space for one more month. Nothing else may write to the new table before it ends.
+// only once the new table has it. So it can be stopped at any time and called again. Nothing
+// else may write to the new table before it ends.
 func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) error {
 	months, err := collect(ctx, s.conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
 		`SELECT DISTINCT partition_id FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'events' ORDER BY partition_id`)
 	if err != nil {
+		return err
+	}
+	// By default, the files of a dropped month stay for another 8 minutes. The new table has
+	// that month on disk by then, so they only take space.
+	if err := s.conn.Exec(ctx, "ALTER TABLE events MODIFY SETTING old_parts_lifetime = 0"); err != nil {
 		return err
 	}
 	for i, month := range months {
