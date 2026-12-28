@@ -79,7 +79,7 @@ func (t *telemetry) waitForScrape(ctx context.Context, limit time.Duration) erro
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(limit):
-		return fmt.Errorf("Prometheus did not collect the benchmark's metrics within %s", limit)
+		return fmt.Errorf("the benchmark's metrics did not reach Prometheus within %s", limit)
 	}
 }
 
@@ -141,7 +141,7 @@ func saveSeries(ctx context.Context, prometheusURL, file string, from, to time.T
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
 		if i == 0 && n == 0 {
-			return errors.New("Prometheus did not collect the benchmark's own metrics")
+			return errors.New("the benchmark's own metrics did not reach Prometheus")
 		}
 	}
 	w.Flush()

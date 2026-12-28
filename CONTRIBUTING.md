@@ -24,7 +24,7 @@ You need Docker, Go 1.27 or later, and Node 22 or later.
 
 ```bash
 cd web && npm ci && cd ..
-make check # formatting, types, and the dashboard's unit tests
+make check # formatting, types, common mistakes, and the dashboard's unit tests
 make test  # Go tests against real databases, each test in its own temporary one
 ```
 
@@ -79,5 +79,5 @@ If the table already has events, `make load` stops. Add `REPLACE=1` to delete th
 
 ### Open a pull request
 
-Keep it to one change, say why it's needed, and add a test for a fix. `make check` and `make test` run again on
-GitHub. Contributions are under the [MIT license](LICENSE).
+Keep it to one change, say why it's needed, and add a test for a fix. GitHub runs `make check`, `make cover` and
+`make e2e` again. `make cover` is `make test`, and it fails if the tests run less than 80% of the server's code. Contributions are under the [MIT license](LICENSE).

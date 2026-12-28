@@ -44,6 +44,7 @@ func TestConvertsOldEvents(t *testing.T) {
 	// store copies the events before a time from one batch, as the older version did.
 	store := func(until time.Time) (b *postgres.Batch, stored uint64) {
 		t.Helper()
+		d.waitUntilReady(t)
 		b, _, err := source.NextNew(t.Context())
 		if err != nil || b == nil {
 			t.Fatalf("batch %v, %v", b, err)
