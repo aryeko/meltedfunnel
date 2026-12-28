@@ -37,7 +37,7 @@ export interface StoredEvent { uuid: string; event: string; distinct_id: string;
 export const inProject = (id: number, path: string) => `/projects/${id}${path}`;
 
 const columns = ['uuid', 'event', 'distinct_id', 'timestamp', 'properties'] as const;
-export interface EventsAsk { personId?: string; event?: string; orderBy?: string[]; limit?: number; after: string; before: string }
+export interface EventsAsk { personId?: string; event?: string; orderBy?: string[]; limit?: number; offset?: number; after: string; before: string }
 
 export async function askEvents(project: number, ask: EventsAsk, signal?: AbortSignal): Promise<{ events: StoredEvent[]; more: boolean }> {
   const { results, hasMore } = await request<{ results: unknown[][]; hasMore: boolean }>('POST', inProject(project, '/query/'), { query: { kind: 'EventsQuery', select: columns, ...ask } }, signal);

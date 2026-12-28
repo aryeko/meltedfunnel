@@ -63,8 +63,13 @@ export function fromQuery(query: unknown): Chart {
   return { type: 'trend', event, filters };
 }
 
-/** The dates that a chart counts, which for some are whole weeks. */
-export const datesOf = (c: Chart, r: Range): Range => (c.type === 'users' || c.type === 'retention' ? wholeWeeks(r) : r);
+/** The dates that a chart counts, which for some are whole weeks. Retention looks at the last year of a longer range. */
+export function datesOf(c: Chart, r: Range): Range {
+  if (c.type !== 'users' && c.type !== 'retention') return r;
+  const weeks = wholeWeeks(r);
+  const first = addDays(weeks.to, 1 - 7 * MAX_WEEKS);
+  return c.type === 'retention' && weeks.from < first ? { ...weeks, from: first } : weeks;
+}
 
 /** The query with dates, ready to run. A chart over time also asks for the same time before. */
 export function toRun(c: Chart, range: Range): Record<string, unknown> {

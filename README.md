@@ -119,7 +119,7 @@ right.
 | Events per day | `TrendsQuery` as above |
 | Active users per week | `"interval": "week"`, `"event": null`, `"math": "dau"` |
 | Top values of a property | Add `"trendsFilter": {"display": "ActionsBarValue"}` and `"breakdownFilter": {"breakdown": "country", "breakdown_limit": 10, "breakdown_hide_other_aggregation": true}` |
-| One user's latest events | `EventsQuery`, shown below. Without `properties`, everyone's. `"event"` keeps one name, and `"orderBy": ["timestamp ASC"]` starts with the oldest |
+| One user's latest events | `EventsQuery`, shown below. Without `properties`, everyone's. `"event"` keeps one name, and `"orderBy": ["timestamp ASC"]` starts with the oldest. `"offset": 100` continues after the first 100 |
 | Funnel | `FunnelsQuery`, shown below |
 | Weekly retention | `RetentionQuery`, shown below |
 

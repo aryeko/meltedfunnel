@@ -79,6 +79,7 @@ type Timeline struct {
 	After, Before time.Time
 	OldestFirst   bool
 	Limit         int
+	Offset        int // how many to leave out before the first
 }
 
 // personIDsSQL returns all IDs of the person that $2 belongs to, and personNameSQL their first.
@@ -122,7 +123,7 @@ FROM events
 WHERE project_id = $1` + matching + `
     AND timestamp >= fromUnixTimestamp64Micro(` + arg(storable(first).UnixMicro()) + `, 'UTC')
     AND timestamp <= fromUnixTimestamp64Micro(` + arg(storable(last).UnixMicro()) + `, 'UTC')
-ORDER BY timestamp ` + order + `, toString(uuid) ` + order + ` LIMIT ` + arg(t.Limit), args}
+ORDER BY timestamp ` + order + `, toString(uuid) ` + order + ` LIMIT ` + arg(t.Limit) + ` OFFSET ` + arg(t.Offset), args}
 }
 
 // storable returns the nearest time that an event can have here.

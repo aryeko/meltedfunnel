@@ -19,6 +19,7 @@ const (
 	maxDays         = 3660 // ten years, so one request cannot ask for millions of buckets
 	maxBreakdown    = 100
 	maxEvents       = 100
+	maxOffset       = 100_000
 	maxFilters      = 20
 	defaultInterval = "day"
 	displayTotals   = "ActionsBarValue"
@@ -74,6 +75,7 @@ type (
 		Before     string           `json:"before"`
 		OrderBy    []string         `json:"orderBy"`
 		Limit      *int             `json:"limit"`
+		Offset     int              `json:"offset"`
 		PersonID   string           `json:"personId"`
 		Event      string           `json:"event"`
 	}
@@ -402,6 +404,9 @@ func (q *eventsQuery) check() (timeline, error) {
 	}
 	if t.Limit < 1 || t.Limit > maxEvents {
 		return t, fmt.Errorf("limit must be from 1 to %d", maxEvents)
+	}
+	if t.Offset = q.Offset; t.Offset < 0 || t.Offset > maxOffset {
+		return t, fmt.Errorf("offset must be from 0 to %d; to go on from there, move before or after", maxOffset)
 	}
 	// PostHog defaults to the last 24 hours. Asking for both keeps an answer from
 	// depending on when the query ran.

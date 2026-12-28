@@ -40,6 +40,12 @@ test('weekly people cover every week that the dates touch', () => {
   expect(read(charts[1], r, { results: [{ data: [1, 2, 3, 4] }] })).toMatchObject({ points: [{ day: '2026-12-14', value: 3, before: 1 }, { day: '2026-12-21', value: 4, before: 2 }] });
 });
 
+test('retention stops at the most weeks that the server returns', () => {
+  const years: Range = { from: '2024-01-01', to: '2026-12-27', weekly: true };
+  expect(toRun(charts[4], years).dateRange).toEqual({ date_from: '2025-12-22', date_to: '2026-12-27' });
+  expect(toRun(charts[4], weeks).dateRange).toEqual({ date_from: '2026-12-14', date_to: '2026-12-27' });
+});
+
 test('only people who had the time count as not coming back', () => {
   expect(comeBack([{ counts: [10, 5, 2] }, { counts: [20, 4] }, { counts: [30] }], 1)).toEqual({ back: 9, of: 30 });
 });
