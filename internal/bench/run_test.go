@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
@@ -242,14 +243,12 @@ func TestRunsAgainstTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	captures, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
+	keys, err := access.LoadKeys(ctx, store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	queries, err := query.NewHandler(ctx, store, columns, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
+	captures := capture.NewHandler(keys, ingest.NewWriter(store, 2, 100, 0, m), m)
+	queries := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
 	mux.Handle("POST "+capture.Path, captures)
 	mux.Handle("POST "+query.Path, queries)
 	server := httptest.NewServer(mux)

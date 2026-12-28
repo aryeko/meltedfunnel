@@ -71,37 +71,59 @@ func (s *Store) TopValues(ctx context.Context, projectID int64, event, property 
 	}, TopValuesQuery(projectID, event, property, from, to, filters, limit))
 }
 
-// UserTimelineQuery asks what UserTimeline returns.
-func UserTimelineQuery(projectID int64, distinctID string, after, before time.Time, limit int) Query {
-	return Query{timelineSelect + `distinct_id = $2` + timelineRange, timelineArgs(projectID, distinctID, after, before, limit)}
+// Timeline says which events of a project to list, with After < timestamp < Before.
+type Timeline struct {
+	ID            string // a distinct_id, or "" for everyone
+	Person        bool   // also the events of the other IDs of the person that ID belongs to
+	Event         string // a name, or "" for all
+	After, Before time.Time
+	OldestFirst   bool
+	Limit         int
+	Offset        int // how many to leave out before the first
 }
 
-// PersonTimelineQuery asks what PersonTimeline returns. It finds all IDs of the person that
-// $2 belongs to.
-func PersonTimelineQuery(projectID int64, id string, after, before time.Time, limit int) Query {
-	return Query{timelineSelect + `distinct_id IN (
-        WITH coalesce((SELECT any(person_id) FROM person_links FINAL WHERE project_id = $1 AND distinct_id = $2
-            HAVING count() > 0), $2) AS person
+// personIDsSQL returns all IDs of the person that $2 belongs to, and personNameSQL their first.
+const (
+	personNameSQL = `coalesce((SELECT any(person_id) FROM person_links FINAL WHERE project_id = $1 AND distinct_id = $2
+            HAVING count() > 0), $2)`
+	personIDsSQL = `
+        WITH ` + personNameSQL + ` AS person
         SELECT distinct_id FROM person_links FINAL WHERE project_id = $1 AND person_id = person
-        UNION ALL SELECT person)` + timelineRange, timelineArgs(projectID, id, after, before, limit)}
-}
+        UNION ALL SELECT person`
+)
 
-const timelineSelect = `
+// TimelineQuery asks what Timeline returns.
+func TimelineQuery(projectID int64, t Timeline) Query {
+	args := []any{projectID}
+	arg := func(value any) string {
+		args = append(args, value)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	matching, order := "", "DESC"
+	if t.ID != "" {
+		id := arg(t.ID) // $2, as personIDsSQL needs it
+		if t.Person {
+			matching = " AND distinct_id IN (" + personIDsSQL + ")"
+		} else {
+			matching = " AND distinct_id = " + id
+		}
+	}
+	if t.Event != "" {
+		matching += " AND event = " + arg(t.Event)
+	}
+	if t.OldestFirst {
+		order = "ASC"
+	}
+	first := t.After.Truncate(time.Microsecond).Add(time.Microsecond)
+	last := t.Before.Add(-time.Nanosecond).Truncate(time.Microsecond)
+	// It orders by the text of uuid, because ClickHouse compares the second half of a UUID first.
+	return Query{`
 SELECT toString(uuid), event, timestamp, properties, distinct_id
 FROM events
-WHERE project_id = $1 AND `
-
-// timelineRange orders by the text of uuid, because ClickHouse compares the second half of a
-// UUID first.
-const timelineRange = `
-    AND timestamp >= fromUnixTimestamp64Micro($3, 'UTC') AND timestamp <= fromUnixTimestamp64Micro($4, 'UTC')
-ORDER BY timestamp DESC, toString(uuid) DESC LIMIT $5`
-
-// timelineArgs are the arguments of both timelines, for after < timestamp < before.
-func timelineArgs(projectID int64, distinctID string, after, before time.Time, limit int) []any {
-	first := after.Truncate(time.Microsecond).Add(time.Microsecond)
-	last := before.Add(-time.Nanosecond).Truncate(time.Microsecond)
-	return []any{projectID, distinctID, storable(first).UnixMicro(), storable(last).UnixMicro(), limit}
+WHERE project_id = $1` + matching + `
+    AND timestamp >= fromUnixTimestamp64Micro(` + arg(storable(first).UnixMicro()) + `, 'UTC')
+    AND timestamp <= fromUnixTimestamp64Micro(` + arg(storable(last).UnixMicro()) + `, 'UTC')
+ORDER BY timestamp ` + order + `, toString(uuid) ` + order + ` LIMIT ` + arg(t.Limit) + ` OFFSET ` + arg(t.Offset), args}
 }
 
 // storable returns the nearest time that an event can have here.
@@ -115,17 +137,8 @@ func storable(t time.Time) time.Time {
 	return t
 }
 
-// UserTimeline returns the latest events of one ID, after < timestamp < before.
-func (s *Store) UserTimeline(ctx context.Context, projectID int64, distinctID string, after, before time.Time, limit int) ([]postgres.Event, error) {
-	return s.timeline(ctx, projectID, UserTimelineQuery(projectID, distinctID, after, before, limit))
-}
-
-// PersonTimeline returns the latest events of the person that an ID belongs to.
-func (s *Store) PersonTimeline(ctx context.Context, projectID int64, id string, after, before time.Time, limit int) ([]postgres.Event, error) {
-	return s.timeline(ctx, projectID, PersonTimelineQuery(projectID, id, after, before, limit))
-}
-
-func (s *Store) timeline(ctx context.Context, projectID int64, q Query) ([]postgres.Event, error) {
+// Timeline lists events, the latest first unless asked otherwise.
+func (s *Store) Timeline(ctx context.Context, projectID int64, t Timeline) ([]postgres.Event, error) {
 	return ask(ctx, s, metrics.QueryTimeline, func(rows driver.Rows) (postgres.Event, error) {
 		e := postgres.Event{ProjectID: projectID}
 		var id string
@@ -135,7 +148,29 @@ func (s *Store) timeline(ctx context.Context, projectID int64, q Query) ([]postg
 		var err error
 		e.UUID, err = uuid.Parse(id)
 		return e, err
-	}, q)
+	}, TimelineQuery(projectID, t))
+}
+
+// PersonID is one ID of a person, with what its events say.
+type PersonID struct {
+	DistinctID          string
+	Events              uint64
+	FirstSeen, LastSeen time.Time
+}
+
+const maxPersonIDs = 1000
+
+// PersonIDs returns the IDs of the person that an ID belongs to, their own ID first and then
+// by when they were first seen. IDs without events are left out.
+func (s *Store) PersonIDs(ctx context.Context, projectID int64, id string) ([]PersonID, error) {
+	return ask(ctx, s, metrics.QueryPerson, func(rows driver.Rows) (p PersonID, err error) {
+		return p, rows.Scan(&p.DistinctID, &p.Events, &p.FirstSeen, &p.LastSeen)
+	}, Query{`
+SELECT distinct_id, count(), min(timestamp) AS first_seen, max(timestamp)
+FROM events
+WHERE project_id = $1 AND distinct_id IN (` + personIDsSQL + `)
+GROUP BY distinct_id
+ORDER BY distinct_id = ` + personNameSQL + ` DESC, first_seen, distinct_id LIMIT $3`, []any{projectID, id, maxPersonIDs}})
 }
 
 func scanBucket(rows driver.Rows) (b postgres.Bucket, err error) {

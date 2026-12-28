@@ -3,8 +3,6 @@
 package capture
 
 import (
-	"context"
-	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -14,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
 	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
@@ -49,18 +48,14 @@ func (r *result) add(outcome, details string) {
 
 // Handler answers capture requests.
 type Handler struct {
-	writer   *ingest.Writer
-	projects map[[sha256.Size]byte]int64
-	metrics  *metrics.Metrics
+	writer  *ingest.Writer
+	keys    *access.Keys
+	metrics *metrics.Metrics
 }
 
-// NewHandler loads the projects once, so checking a token costs no query.
-func NewHandler(ctx context.Context, store *postgres.Store, writer *ingest.Writer, m *metrics.Metrics) (*Handler, error) {
-	projects, err := store.ProjectsByToken(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &Handler{writer: writer, projects: projects, metrics: m}, nil
+// NewHandler returns a handler that stores events with writer.
+func NewHandler(keys *access.Keys, writer *ingest.Writer, m *metrics.Metrics) *Handler {
+	return &Handler{writer: writer, keys: keys, metrics: m}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +120,7 @@ func (h *Handler) authenticate(r *http.Request) (int64, *requestError) {
 	}
 	// PostHog answers ok for an unknown token and stores nothing. Here that would
 	// acknowledge events that are lost.
-	id, ok := h.projects[sha256.Sum256([]byte(token))]
+	id, ok := h.keys.Project(postgres.WriteKey, token)
 	if !ok {
 		return 0, &requestError{http.StatusUnauthorized, "invalid_api_token", "the project token is not valid"}
 	}

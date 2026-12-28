@@ -4,18 +4,16 @@ package query
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
+	"github.com/aryeko/meltedfunnel/internal/api"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
@@ -23,52 +21,44 @@ import (
 // Path is where the handler is served.
 const Path = "/api/projects/{project_id}/query/{$}"
 
-const (
-	maxBodyBytes = 1 << 20
-	timeout      = 60 * time.Second
-)
+const timeout = 60 * time.Second
 
 // store answers the questions that Postgres can answer too.
 type store interface {
 	EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time, filters []clickhouse.Filter) ([]postgres.Bucket, error)
 	UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time, filters []clickhouse.Filter) ([]postgres.Bucket, error)
 	TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, filters []clickhouse.Filter, limit int) ([]postgres.ValueCount, error)
-	UserTimeline(ctx context.Context, projectID int64, distinctID string, after, before time.Time, limit int) ([]postgres.Event, error)
 }
 
 // Handler answers query requests.
 type Handler struct {
 	postgres *postgres.Store
 	events   *clickhouse.Store
-	projects map[[sha256.Size]byte]int64
+	access   *access.Access
 	running  chan struct{} // holds one value for each query that runs now
 }
 
-// NewHandler loads the projects once, so checking a key costs no query. Queries go to events,
+// NewHandler returns a handler that lets access decide who may ask. Queries go to events,
 // or to Postgres while that has events that are not copied yet. At most maxQueries run at
 // once, which leaves CPU for storing events. Others wait.
-func NewHandler(ctx context.Context, pg *postgres.Store, events *clickhouse.Store, maxQueries int) (*Handler, error) {
-	projects, err := pg.ProjectsByReadKey(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &Handler{postgres: pg, events: events, projects: projects, running: make(chan struct{}, maxQueries)}, nil
+func NewHandler(a *access.Access, pg *postgres.Store, events *clickhouse.Store, maxQueries int) *Handler {
+	return &Handler{postgres: pg, events: events, access: a, running: make(chan struct{}, maxQueries)}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := h.authorize(w, r)
-	if !ok {
+	projectID, err := h.access.Reader(r)
+	if err != nil {
+		api.WriteError(w, err)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	body, err := api.Body(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "validation_error", "invalid_input",
-			"the body could not be read, or is over 1 MB")
+		api.WriteError(w, err)
 		return
 	}
 	parsed, err := parse(body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "validation_error", "invalid_input", err.Error())
+		api.WriteError(w, api.Invalid(err.Error()))
 		return
 	}
 	h.answer(w, r, func(ctx context.Context) (any, error) {
@@ -86,24 +76,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// authorize returns the project in the path if the read key belongs to it. If not, it
-// writes an error and returns false.
-func (h *Handler) authorize(w http.ResponseWriter, r *http.Request) (projectID int64, ok bool) {
-	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	projectID, ok = h.projects[sha256.Sum256([]byte(key))]
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "authentication_error", "authentication_failed",
-			"Authorization must be Bearer <read key>")
-		return 0, false
-	}
-	if r.PathValue("project_id") != strconv.FormatInt(projectID, 10) {
-		writeError(w, http.StatusForbidden, "authentication_error", "permission_denied",
-			"the read key is for another project")
-		return 0, false
-	}
-	return projectID, true
-}
-
 // answer runs a query when it is its turn, and writes the response or an error.
 func (h *Handler) answer(w http.ResponseWriter, r *http.Request, query func(context.Context) (any, error)) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -119,21 +91,22 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, query func(cont
 	}
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, response)
+		api.Write(w, http.StatusOK, response)
 	// A database reports a cancelled query with its own error, so ask the context.
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "server_error", "query_timeout",
-			"the query was stopped after "+timeout.String())
+		api.WriteError(w, &api.Error{Status: http.StatusGatewayTimeout, Kind: "server_error", Code: "query_timeout",
+			Detail: "the query was stopped after " + timeout.String()})
+	case ctx.Err() != nil:
+		slog.Debug("the client went away", "error", err)
 	case errors.Is(err, errUpgrading):
-		writeError(w, http.StatusServiceUnavailable, "server_error", "upgrading",
-			"this query works once all events from before the upgrade are copied")
+		api.WriteError(w, &api.Error{Status: http.StatusServiceUnavailable, Kind: "server_error", Code: "upgrading",
+			Detail: "this query works once all events from before the upgrade are copied"})
 	case errors.Is(err, clickhouse.ErrTooMuchMemory):
 		slog.Warn("query stopped", "error", err)
-		writeError(w, http.StatusUnprocessableEntity, "validation_error", "query_memory_limit",
-			"the query needs too much memory: try a shorter dateRange, or fewer or rarer events")
+		api.WriteError(w, &api.Error{Status: http.StatusUnprocessableEntity, Kind: "validation_error", Code: "query_memory_limit",
+			Detail: "the query needs too much memory: try a shorter dateRange, or fewer or rarer events"})
 	default:
-		slog.Error("query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error", "the query failed")
+		api.WriteError(w, fmt.Errorf("query: %w", err))
 	}
 }
 
@@ -244,16 +217,9 @@ type timelineResponse struct {
 }
 
 func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (timelineResponse, error) {
-	ask := h.store().UserTimeline
-	if q.person {
-		if h.postgres.Answering() {
-			return timelineResponse{}, errUpgrading
-		}
-		ask = h.events.PersonTimeline
-	}
-	events, err := ask(ctx, projectID, q.distinctID, q.after, q.before, q.limit+1)
-	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.limit, Limit: q.limit}
-	for _, e := range events[:min(len(events), q.limit)] {
+	events, err := h.listEvents(ctx, projectID, q)
+	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.Limit, Limit: q.Limit, Offset: q.Offset}
+	for _, e := range events[:min(len(events), q.Limit)] {
 		values := map[string]any{
 			"uuid":        e.UUID,
 			"event":       e.Name,
@@ -268,6 +234,18 @@ func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (ti
 		response.Results = append(response.Results, row)
 	}
 	return response, err
+}
+
+// listEvents returns one event more than the limit if there are more.
+func (h *Handler) listEvents(ctx context.Context, projectID int64, q timeline) ([]postgres.Event, error) {
+	q.Limit++
+	if !h.postgres.Answering() {
+		return h.events.Timeline(ctx, projectID, q.Timeline)
+	}
+	if q.ID == "" || q.Person || q.Event != "" || q.OldestFirst || q.Offset > 0 {
+		return nil, errUpgrading
+	}
+	return h.postgres.UserTimeline(ctx, projectID, q.ID, q.After, q.Before, q.Limit)
 }
 
 type funnelResponse struct {
@@ -330,15 +308,3 @@ func (h *Handler) retention(ctx context.Context, projectID int64, q retention) (
 }
 
 func week(i int) string { return "Week " + strconv.Itoa(i) }
-
-func writeError(w http.ResponseWriter, status int, kind, code, detail string) {
-	writeJSON(w, status, map[string]any{"type": kind, "code": code, "detail": detail, "attr": nil})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.MarshalWrite(w, body); err != nil {
-		slog.Debug("response not sent", "error", err)
-	}
-}

@@ -8,7 +8,7 @@ EVENTS ?= 1000000
 SEED ?= 1
 export BENCH_USER := $(shell id -u):$(shell id -g)
 
-.PHONY: up observe down bench load verify test test-copies check
+.PHONY: up observe down web bench load verify test test-copies e2e check
 
 up: ## Start the server and both databases
 	docker compose up -d --build
@@ -18,6 +18,9 @@ observe: ## Start them with Prometheus and Grafana
 
 down: ## Stop everything, keeping the data
 	docker compose --profile observability down
+
+web: ## Build the dashboard's pages into web/dist, for a server that runs without Docker
+	cd web && npm ci && npm run build
 
 bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed, outage or failover. See bench/README.md
 	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) LOGINS=$(LOGINS) bench/run.sh $(RUN)
@@ -44,6 +47,10 @@ test-copies: ## Run the tests with two ClickHouse servers. Stops the server firs
 	$(COPIES) up -d --wait postgres clickhouse clickhouse-2
 	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(COPIES_URL) go test -count=1 ./internal/clickhouse ./internal/copier ./internal/query ./internal/bench
 
-check: ## Check formatting and run vet
+e2e: ## Test the dashboard in a browser. Needs a server with DEMO_DATA=1 and the same ADMIN_PASSWORD
+	cd web && npm run e2e
+
+check: ## Check formatting and types, and run the dashboard's unit tests. Needs npm ci in web/
 	test -z "$$(gofmt -l .)"
 	go vet ./...
+	cd web && npm run check && npm test

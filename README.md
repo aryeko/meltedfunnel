@@ -3,7 +3,12 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 to 5 are done. The dashboard for end users comes later.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="A board: people by signup week as a city of blocks, with a funnel, signups per week and countries below" src="docs/images/dashboard-light.png">
+</picture>
+
+**Status:** steps 0 to 5 and the dashboard are done.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
@@ -40,6 +45,30 @@ To look around with made-up data first, start it with `DEMO_DATA=1 docker compos
 This adds a project with the last 26 weeks of a small app, once. `docker compose logs server`
 shows its ID, which is 2 on a new install, and its read key is `mf_demo_read_key`. Nothing else
 can be sent to it.
+
+The first start makes up a password for the admin and shows it once in `docker compose logs server`.
+Set `ADMIN_PASSWORD` to choose it yourself, or to replace one that you lost, which also ends all
+sessions.
+
+Open http://localhost:8000 and log in. A project without events shows how to send the first one.
+
+## Look at it
+
+| Page | What it is for |
+|---|---|
+| Overview | Boards of charts that share dates and filters. "Keep this view" saves them on the board |
+| Explore | One question at a time: a trend, a breakdown, a funnel, retention or weekly people. Save it to a board, or copy it as an API call |
+| People | The latest events, and everything one person did, found by any of their IDs |
+| Settings | Keys and projects |
+
+The address holds the whole view, so a copied link shows someone else with the password the same thing.
+Days and weeks are in UTC, and "last 12 weeks" means 12 finished weeks.
+
+![A funnel in Explore](docs/images/dashboard-funnel.png)
+
+Everything on these pages comes from the API below, so a script can ask for it too.
+
+## Send and ask with the API
 
 Send an event:
 
@@ -90,7 +119,7 @@ right.
 | Events per day | `TrendsQuery` as above |
 | Active users per week | `"interval": "week"`, `"event": null`, `"math": "dau"` |
 | Top values of a property | Add `"trendsFilter": {"display": "ActionsBarValue"}` and `"breakdownFilter": {"breakdown": "country", "breakdown_limit": 10, "breakdown_hide_other_aggregation": true}` |
-| One user's latest events | `EventsQuery`, shown below |
+| One user's latest events | `EventsQuery`, shown below. Without `properties`, everyone's. `"event"` keeps one name, and `"orderBy": ["timestamp ASC"]` starts with the oldest. `"offset": 100` continues after the first 100 |
 | Funnel | `FunnelsQuery`, shown below |
 | Weekly retention | `RetentionQuery`, shown below |
 
@@ -183,8 +212,35 @@ From about a second later, active users, funnels and retention count both IDs as
 also for past events. An `EventsQuery` with `"personId": "user_123"` in place of
 `properties` returns the events of all their IDs.
 
+To see all IDs of a person, when they were first and last seen, and how many events they have,
+ask with any of them:
+
+```bash
+curl 'http://localhost:8000/api/projects/1/persons/?distinct_id=anon-7' \
+  -H 'Authorization: Bearer mf_dev_read_key'
+```
+
 An ID that already belongs to a known user is not merged into another one, so two people
 who share a computer stay two people.
+
+## Projects, keys and boards
+
+These need the admin's session instead of a key:
+
+```bash
+curl -c cookies http://localhost:8000/api/login -d '{"password": "..."}'
+curl -b cookies http://localhost:8000/api/projects/ -d '{"name": "My app"}'
+```
+
+| Path under `/api/projects/` | What it has |
+|---|---|
+| | All projects. A new one comes with a write key |
+| `1/keys/` | Keys that send events (`"kind": "write"`) or ask questions (`"read"`). `DELETE` ends one at once |
+| `1/dashboards/` | Boards: `filters` holds the dates and property filters of all their charts |
+| `1/insights/` | Charts: a `query` as above without its `dateRange`, because the dates are the board's |
+
+A key is shown once, in the answer that creates it. A session also opens all queries above. It
+lasts 30 days, and after 10 wrong passwords in a minute, nobody can log in until the next one.
 
 ## Storage and limits
 
@@ -259,9 +315,20 @@ To measure the system, see [bench/README.md](bench/README.md).
 
 ## Develop it
 
-You need Go 1.27 or later. `make test` runs the tests against the Postgres
-and ClickHouse containers, each in its own temporary databases. `make check` checks formatting and
-runs vet.
+You need Go 1.27 or later, and Node 22 or later for the dashboard. `make test` runs the Go tests
+against the Postgres and ClickHouse containers, each in its own temporary databases. `make check`
+checks the formatting and types of both, and runs the dashboard's unit tests.
+
+The dashboard is in `web/`. `make up` builds it into the server. To see changes at once, start the
+server and then Vite, which passes API calls on to it:
+
+```bash
+cd web && npm ci && npm run dev
+```
+
+`make e2e` tests the dashboard in Chrome against a running server with `DEMO_DATA=1` and the same
+`ADMIN_PASSWORD`. It creates a few projects there. Without Chrome, run `npx playwright install chromium` in
+`web/` first. To run the server without Docker, build the pages with `make web` before it.
 
 ## Design documents
 
@@ -269,3 +336,4 @@ runs vet.
 - [System design](docs/system-design.md): the overall architecture, and step 0 in detail.
 - Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md),
   [3](docs/step-3/design.md) and [4](docs/step-4/design.md). Step 0 has none of its own.
+- [Dashboard design](docs/dashboard/design.md): the screens for users, and what they need from the API.

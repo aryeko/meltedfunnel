@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
 	"github.com/aryeko/meltedfunnel/internal/bench"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
@@ -155,10 +156,11 @@ func TestAnswersMatchTheServer(t *testing.T) {
 		t.Error("the answers for loaded events differ from those worked out while loading")
 	}
 
-	handler, err := query.NewHandler(ctx, store, columns, 4)
+	keys, err := access.LoadKeys(ctx, store)
 	if err != nil {
 		t.Fatal(err)
 	}
+	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, handler)
 	server := httptest.NewServer(mux)
@@ -251,10 +253,11 @@ func TestLoadsIntoClickHouseOnly(t *testing.T) {
 	if err := bench.CompareCounts(ctx, url, clickHouseURL, events+1); err == nil {
 		t.Error("a missing event was not noticed")
 	}
-	handler, err := query.NewHandler(ctx, store, columns, 4)
+	keys, err := access.LoadKeys(ctx, store)
 	if err != nil {
 		t.Fatal(err)
 	}
+	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, handler)
 	server := httptest.NewServer(mux)
