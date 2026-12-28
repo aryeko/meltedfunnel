@@ -138,7 +138,7 @@ make lab-compare
 
 - **Batches grow by themselves.** While a commit waits for the disk, more events queue up, and the next batch is
   larger. A slow disk makes batching work better.
-- **Waiting halved the rate.** Each connection waits for its answer before it sends again. With 256 connections and
+- **Waiting halved the rate,** also on the small machine above: 12,800 held instead of 25,600. Each connection waits for its answer before it sends again. With 256 connections and
   10 ms per answer, a client can't send more than 25,600 requests a second, however fast the server is. This is Little's law.
 - **A retry is now safe,** because a unique index on the project and the event's `uuid` skips what is already there.
 - **16 clients still stop ingest** at 10M events and 12,800 per second. Fewer commits don't free the CPU that queries use.
@@ -173,7 +173,8 @@ SELECT (SELECT count(*) FROM events) AS events, (SELECT count(*) FROM daily_coun
 
 - **Faster queries alone weren't enough.** At 10M events and 12,800 per second, ingest got from 576 to 5,646 events per second.
   A client that gets its answer sooner asks again sooner, until the CPU is gone.
-- **The limit fixed it.** Twelve clients now wait in the server instead of competing in the database.
+- **The limit fixed it.** Twelve clients now wait in the server instead of competing in the database. With the lab's
+  smaller load, ingest holds without the limit too, but its p99 was 143 ms instead of 58 on the small machine.
 - **The index by user came back.** Split by week, each part is small enough to stay cheap.
 - **Weekly users are listed and not counted,** because counts of different people can't be added up: someone active on
   two days would count twice.
