@@ -1,0 +1,402 @@
+{
+  "id": "20261228-082712-board",
+  "kind": "board",
+  "started": "2026-12-28T08:27:12.072109672Z",
+  "ended": "2026-12-28T08:30:14.840833049Z",
+  "commit": "step-5-6-g3113ae3ab4f2",
+  "host": "Apple M5 Max, 36 GB, macOS 27.3; Docker 29.10.2, 18 CPUs, 27266990080 bytes",
+  "client": "in Docker, on the same machine, 4 CPUs",
+  "server_settings": "POOL_SIZE=16 DB_PARAMS= WRITERS=4 MAX_BATCH=1000 BATCH_WAIT=0s MAX_QUERIES=4 QUERY_MEMORY_MB=1500 KEEP_WEEKS=0",
+  "monitoring": true,
+  "seed": 1,
+  "dataset_events": 10000000,
+  "digest": "19f099476e60e7c10ce24262a5f79002b4832547bb1850b9e39a7a26bc18ca9c",
+  "logins": true,
+  "postgres": "PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "postgres_settings": {
+    "DateStyle": "ISO, MDY",
+    "TimeZone": "Etc/UTC",
+    "autovacuum_worker_slots": "16",
+    "default_text_search_config": "pg_catalog.english",
+    "dynamic_shared_memory_type": "posix",
+    "lc_messages": "en_US.utf8",
+    "lc_monetary": "en_US.utf8",
+    "lc_numeric": "en_US.utf8",
+    "lc_time": "en_US.utf8",
+    "listen_addresses": "*",
+    "log_timezone": "Etc/UTC",
+    "max_connections": "100",
+    "max_wal_size": "1GB",
+    "min_wal_size": "80MB",
+    "shared_buffers": "128MB",
+    "shared_preload_libraries": "pg_stat_statements",
+    "track_io_timing": "on",
+    "track_wal_io_timing": "on"
+  },
+  "indexes": [
+    {
+      "name": "events_project_uuid",
+      "definition": "CREATE UNIQUE INDEX events_project_uuid ON ONLY public.events USING btree (project_id, uuid, \"timestamp\")",
+      "bytes": 892755968
+    },
+    {
+      "name": "events_stored_xid",
+      "definition": "CREATE INDEX events_stored_xid ON ONLY public.events USING btree (stored_xid) WHERE (stored_xid > '0'::xid8)",
+      "bytes": 344064
+    }
+  ],
+  "clickhouse": {
+    "version": "26.8.77.10",
+    "settings": {
+      "async_load_databases": "1",
+      "concurrent_threads_scheduler": "max_min_fair",
+      "concurrent_threads_soft_limit_num": "0",
+      "concurrent_threads_soft_limit_ratio_to_cores": "2",
+      "config-file": "/etc/clickhouse-server/config.xml",
+      "default_database": "default",
+      "dictionaries_lazy_load": "1",
+      "distributed_ddl.path": "/clickhouse/task_queue/ddl",
+      "distributed_ddl.replicas_path": "/clickhouse/task_queue/replicas",
+      "format_schema_path": "/var/lib/clickhouse/format_schemas/",
+      "google_protos_path": "/usr/share/clickhouse/protos/",
+      "interserver_http_port": "9009",
+      "keep_alive_timeout": "30",
+      "listen_try": "1",
+      "logger.count": "10",
+      "logger.errorlog": "/var/log/clickhouse-server/clickhouse-server.err.log",
+      "logger.level": "information",
+      "logger.log": "/var/log/clickhouse-server/clickhouse-server.log",
+      "logger.size": "1000M",
+      "mark_cache_size": "536870912",
+      "max_concurrent_queries": "1000",
+      "max_server_memory_usage": "7267442688",
+      "max_server_memory_usage_to_ram_ratio": "0.9",
+      "max_thread_pool_size": "10000",
+      "mlock_executable": "1",
+      "mlock_executable_min_total_memory_amount_bytes": "5000000000",
+      "openSSL.client.cacheSessions": "1",
+      "openSSL.client.disableProtocols": "sslv2,sslv3",
+      "openSSL.client.invalidCertificateHandler.name": "RejectCertificateHandler",
+      "openSSL.client.loadDefaultCAFile": "1",
+      "openSSL.client.preferServerCiphers": "1",
+      "openSSL.server.cacheSessions": "1",
+      "openSSL.server.disableProtocols": "sslv2,sslv3",
+      "openSSL.server.invalidCertificateHandler.name": "RejectCertificateHandler",
+      "openSSL.server.loadDefaultCAFile": "1",
+      "openSSL.server.preferServerCiphers": "1",
+      "openSSL.server.verificationMode": "none",
+      "path": "/var/lib/clickhouse/",
+      "query_condition_cache_size": "106700800",
+      "remap_executable": "0",
+      "tmp_path": "/var/lib/clickhouse/tmp/",
+      "total_memory_profiler_step": "4194304",
+      "total_memory_tracker_sample_probability": "0",
+      "uncompressed_cache_size": "4294967296",
+      "user_files_path": "/var/lib/clickhouse/user_files/",
+      "validate_tcp_client_information": "0",
+      "wait_dictionaries_load_at_startup": "1"
+    },
+    "events": 12335989,
+    "parts": 18,
+    "bytes": 934280675,
+    "column_bytes": {
+      "distinct_id": 46603955,
+      "event": 92476,
+      "project_id": 448485,
+      "properties": 527523488,
+      "received_at": 81960517,
+      "timestamp": 81669243,
+      "uuid": 195439591
+    }
+  },
+  "network": {
+    "samples": 500,
+    "p50_ms": 0.055,
+    "p99_ms": 0.118,
+    "max_ms": 0.341
+  },
+  "connections": 256,
+  "batch": 1,
+  "ingest": [
+    {
+      "name": "0-clients",
+      "started": "2026-12-28T08:27:13.003563214Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.9,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 0.559,
+        "p99_ms": 2.082,
+        "max_ms": 53.71
+      },
+      "acknowledged": 768000,
+      "sent": 768000,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.046,
+        "max_ms": 10.138
+      },
+      "generator_cpus": 1.6660916981850746,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "1-clients",
+      "started": "2026-12-28T08:28:13.506626423Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.833333333334,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 0.685,
+        "p99_ms": 4.883,
+        "max_ms": 55.007
+      },
+      "acknowledged": 768000,
+      "sent": 768000,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.229,
+        "max_ms": 8.761
+      },
+      "generator_cpus": 1.6001700150175702,
+      "failed": [],
+      "invalid": false
+    },
+    {
+      "name": "4-clients",
+      "started": "2026-12-28T08:29:13.988408382Z",
+      "seconds": 60,
+      "target_events_per_second": 12800,
+      "ok_events_per_second": 12799.583333333334,
+      "events": 768000,
+      "ok": 768000,
+      "unsent": 0,
+      "latency": {
+        "samples": 768000,
+        "p50_ms": 0.636,
+        "p99_ms": 5.172,
+        "max_ms": 52.589
+      },
+      "acknowledged": 768000,
+      "sent": 768000,
+      "generator_lag": {
+        "samples": 768000,
+        "p50_ms": 0,
+        "p99_ms": 0.39,
+        "max_ms": 7.747
+      },
+      "generator_cpus": 1.5753333426235252,
+      "failed": [],
+      "invalid": false
+    }
+  ],
+  "acknowledged": 2304000,
+  "sent": 2304000,
+  "stored": 2304000,
+  "catch_up_seconds": 0.305194792,
+  "queries": [
+    {
+      "name": "board",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 228.738,
+        "p99_ms": 293.953,
+        "max_ms": 318.252
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "trend",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 10.688,
+        "p99_ms": 190.639,
+        "max_ms": 198.455
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "breakdown",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 166.004,
+        "p99_ms": 284.534,
+        "max_ms": 318.252
+      },
+      "errors": [],
+      "failed": false,
+      "last": 62
+    },
+    {
+      "name": "browsers",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 165.958,
+        "p99_ms": 283.474,
+        "max_ms": 285.336
+      },
+      "errors": [],
+      "failed": false,
+      "last": 44
+    },
+    {
+      "name": "unique_users",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 181.532,
+        "p99_ms": 287.184,
+        "max_ms": 294.547
+      },
+      "errors": [],
+      "failed": false,
+      "last": 50
+    },
+    {
+      "name": "funnel",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 181.844,
+        "p99_ms": 278.063,
+        "max_ms": 286.594
+      },
+      "errors": [],
+      "failed": false,
+      "last": 39
+    },
+    {
+      "name": "retention",
+      "cache": "warm",
+      "clients": 1,
+      "latency": {
+        "samples": 249,
+        "p50_ms": 206.813,
+        "p99_ms": 293.397,
+        "max_ms": 299.482
+      },
+      "errors": [],
+      "failed": false,
+      "last": 54
+    },
+    {
+      "name": "board",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 904.196,
+        "p99_ms": 1067.555,
+        "max_ms": 1081.202
+      },
+      "errors": [],
+      "failed": false
+    },
+    {
+      "name": "trend",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 310.76,
+        "p99_ms": 911.157,
+        "max_ms": 970.922
+      },
+      "errors": [],
+      "failed": false,
+      "last": 10
+    },
+    {
+      "name": "breakdown",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 525.772,
+        "p99_ms": 996.198,
+        "max_ms": 1005.215
+      },
+      "errors": [],
+      "failed": false,
+      "last": 49
+    },
+    {
+      "name": "browsers",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 616.969,
+        "p99_ms": 1000.831,
+        "max_ms": 1075.855
+      },
+      "errors": [],
+      "failed": false,
+      "last": 58
+    },
+    {
+      "name": "unique_users",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 603.622,
+        "p99_ms": 1016.119,
+        "max_ms": 1066.247
+      },
+      "errors": [],
+      "failed": false,
+      "last": 38
+    },
+    {
+      "name": "funnel",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 649.556,
+        "p99_ms": 1014.085,
+        "max_ms": 1064.432
+      },
+      "errors": [],
+      "failed": false,
+      "last": 53
+    },
+    {
+      "name": "retention",
+      "cache": "warm",
+      "clients": 4,
+      "latency": {
+        "samples": 248,
+        "p50_ms": 382.613,
+        "p99_ms": 996.4,
+        "max_ms": 1081.202
+      },
+      "errors": [],
+      "failed": false,
+      "last": 40
+    }
+  ]
+}

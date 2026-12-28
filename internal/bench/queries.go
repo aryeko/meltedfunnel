@@ -67,6 +67,8 @@ type QueryResult struct {
 	Errors  []string `json:"errors"` // failures and wrong answers
 	// Failed says the query broke the failure rule. It applies to a warm cache.
 	Failed bool `json:"failed"`
+	// Last counts how often this chart was the last one of its board to arrive.
+	Last int `json:"last,omitzero"`
 }
 
 // target returns the check a run uses for a query: the busiest project over the
@@ -122,9 +124,7 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 	for i, name := range names {
 		l := summarize(latencies[i])
 		results[i].Name, results[i].Clients, results[i].Latency = name, clients, l
-		// Too few samples means the time ran out, so the answers were too slow.
-		results[i].Failed = len(results[i].Errors) > 0 || l.Samples < samples ||
-			l.P99 == nil && l.P50 > ms(maxQueryP99) || l.P99 != nil && *l.P99 > ms(maxQueryP99)
+		results[i].Failed = len(results[i].Errors) > 0 || l.tooSlow(maxQueryP99, samples)
 	}
 	return results, ctx.Err()
 }

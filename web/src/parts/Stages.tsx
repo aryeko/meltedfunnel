@@ -8,7 +8,7 @@ import { RetentionTable } from '../charts/RetentionTable';
 import { count } from '../format';
 import type { Answer, ChartOf } from '../lib/chart';
 import type { Loaded } from '../lib/data';
-import { showDay, today } from '../lib/dates';
+import { clock, showDay, today } from '../lib/dates';
 import type { Range } from '../lib/dates';
 import { change, nameWeek, newestFullWeek, periodBefore } from '../lib/headline';
 import { guessSignup, showValue } from '../lib/words';
@@ -44,7 +44,8 @@ export function ChartStage({ data, error, loading, reload, title, menu, step, na
       </Stage>
     );
   }
-  const { chart, range, answer } = data;
+  const { chart, range, answer, asOf } = data;
+  if (asOf) menu = <div className="mf-row"><span className="text-small">at {clock(asOf)} UTC</span>{menu}</div>;
   const shared = { title, menu, range };
   return (
     <div className={loading ? 'is-stale' : ''} aria-busy={loading}>

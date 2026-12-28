@@ -4,7 +4,7 @@ import { FunnelColumns } from '../charts/Funnel';
 import { count, percent } from '../format';
 import type { Chart } from '../lib/chart';
 import type { Loaded } from '../lib/data';
-import { showDay } from '../lib/dates';
+import { clock, showDay } from '../lib/dates';
 import { showWindow } from '../lib/headline';
 import { humanize, showFilter, showValue } from '../lib/words';
 import { Button } from '../ui/Button';
@@ -20,7 +20,7 @@ export interface ChartCardProps extends Loaded<Drawn> { title: string; chart: Ch
 /** A chart of a board, flat. */
 export function ChartCard({ title, chart, menu, data, error, loading, reload }: ChartCardProps) {
   const [grow, basis] = widths[chart.type];
-  const note = [data && !error ? noteOf(data) : '', ...chart.filters.map(showFilter)].filter(Boolean).join(', ');
+  const note = [data && !error ? noteOf(data) : '', data?.asOf && !error ? `at ${clock(data.asOf)} UTC` : '', ...chart.filters.map(showFilter)].filter(Boolean).join(', ');
   return (
     <Card title={title} note={note} menu={menu} grow={grow} basis={basis}>
       {error ? <Notice kind="error" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>

@@ -248,7 +248,7 @@ func TestRunsAgainstTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	captures := capture.NewHandler(keys, ingest.NewWriter(store, 2, 100, 0, m), m)
-	queries := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
+	queries := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4, 0)
 	mux.Handle("POST "+capture.Path, captures)
 	mux.Handle("POST "+query.Path, queries)
 	server := httptest.NewServer(mux)
@@ -303,6 +303,36 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	plan, err := os.ReadFile(r.dir + "/plan-timeline.txt")
 	if err != nil || !strings.Contains(string(plan), "Granules") || !strings.Contains(string(plan), "ms, read") {
 		t.Errorf("plan = %q, %v", plan, err)
+	}
+	for _, rate := range []int{0, 100} {
+		dataset.Seed++
+		board, err := r.Board(ctx, []int{2}, rate, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := 0
+		for _, q := range board.Queries {
+			if len(q.Errors) > 0 || q.Latency.Samples != board.Queries[0].Latency.Samples {
+				t.Errorf("%s: %d samples, errors %v", q.Name, q.Latency.Samples, q.Errors)
+			}
+			last += q.Last
+		}
+		if whole := board.Queries[0]; len(board.Queries) != 7 || whole.Name != BoardName || last != whole.Latency.Samples || last < 2 {
+			t.Errorf("a board at %d events a second has results %+v", rate, board.Queries)
+		}
+	}
+	mux = http.NewServeMux()
+	mux.Handle("POST "+query.Path, query.NewHandler(&access.Access{Keys: keys}, store, columns, 4, 300*time.Millisecond))
+	cached := httptest.NewServer(mux)
+	t.Cleanup(cached.Close)
+	r.ServerURL, r.CacheFor = cached.URL, 300*time.Millisecond
+	r.telemetry = newTelemetry()
+	results, err := r.boards(ctx, 2, 4, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first, again := results[0], results[len(results)-1]; first.Failed || again.Failed || again.Name != "board_again" || again.Latency.Samples != 4 || again.Latency.P50 > first.Latency.P50 {
+		t.Errorf("with a cache, the first opening took %+v and the second %+v", first, again)
 	}
 	if err := Verify(context.WithoutCancel(ctx), server.URL, dataset.Checks); err != nil {
 		t.Error(err)

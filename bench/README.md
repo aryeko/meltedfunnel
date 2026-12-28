@@ -15,11 +15,12 @@ stops until you add `REPLACE=1`.
 | `batch` | Do bigger requests help? | The same with 10 and 100 events per request |
 | `queries` | How slow is each query at this data size? | Each query alone: once with empty caches, then 100 times |
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
+| `board` | How long until a dashboard is complete? | Six charts asked for at the same moment, by 1 and then by 4 viewers, 100 times. With `RATE`, for a minute each while events arrive |
 | `outage` | Is anything lost while ClickHouse is down? | Three minutes at `RATE`. ClickHouse is killed after the first and started again after the second |
 
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
-`KEEP=1` lets `queries` use the events that are already stored, such as after an upgrade.
+`KEEP=1` lets `queries`, and `board` without `RATE`, use the events that are already stored, such as after an upgrade.
 
 `LOGINS=1` adds a login for three in ten IDs, so that they belong to another ID's person.
 It works with `KEEP=1` too, and then `waited` says how long applying them took.
@@ -36,7 +37,7 @@ It works with `KEEP=1` too, and then `waited` says how long applying them took.
 | `person_timeline` | The latest events of all IDs of one person |
 
 `CLIENTS` sets how many query clients run at once: one number for `queries` (1), or one for
-each stage of `mixed` (`1,4,16`). `COLD=` skips the runs with empty caches.
+each stage of `mixed` (`1,4,16`) or `board` (`1,4`). `COLD=` skips the runs with empty caches.
 
 To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
 `DB_PARAMS` sets Postgres settings for its sessions. `DB_PARAMS=synchronous_commit=off`
@@ -44,7 +45,10 @@ shows what waiting for the disk costs. It can lose acknowledged events in a cras
 is not a setting to keep. `WRITERS` (4) and `MAX_BATCH` (1000) set how many batches are
 written at once and the most events in one. `BATCH_WAIT` (`0s`, no added wait) is how long
 the first event of a batch may wait for others, such as `10ms`. `MAX_QUERIES` (4) is how many
-queries run at once, so that they leave CPU for storing events. `QUERY_MEMORY_MB` (1500) limits the memory of one
+queries run at once, so that they leave CPU for storing events. `QUERY_CACHE` (`0s`, so that
+every question is worked out) is how long the server keeps answers. `board` with
+`QUERY_CACHE=5s` opens each board twice, and waits until the server has forgotten its answers
+before the next one. `QUERY_MEMORY_MB` (1500) limits the memory of one
 query, and 0 sets no limit. `report.json` records all
 of these.
 
