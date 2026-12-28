@@ -17,6 +17,10 @@ import (
 // answer would be wrong.
 var ErrConverting = errors.New("events of an older version are still being converted")
 
+// maxConvertEvents is how many events one INSERT converts. One for a whole month of 34 million
+// events once got stuck until ClickHouse gave up after 5 minutes.
+const maxConvertEvents = 1_000_000
+
 // EventKey tells events apart.
 type EventKey struct {
 	project int64
@@ -59,8 +63,8 @@ func (s *Store) checkConverted(ctx context.Context) error {
 
 // Convert moves all events from the old table to the new one, except those that skip
 // returns true for, which are deleted. It goes month by month, and an old month is dropped
-// only once the new table has it. So it can be stopped at any time and called again, and
-// needs space for one more month. Nothing else may write to the new table before it ends.
+// only once the new table has it. So it can be stopped at any time and called again. Nothing
+// else may write to the new table before it ends.
 func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) error {
 	months, err := collect(ctx, s.nodes[0].conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
 		`SELECT DISTINCT partition_id FROM system.parts
@@ -68,14 +72,32 @@ func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) er
 	if err != nil {
 		return err
 	}
+	// By default, files that were dropped or merged stay for another 8 minutes, in case the
+	// disk does not have the merged ones yet. That took more than twice the size of all events.
+	// So have merged files on disk at once while this runs. The ones they replace are then
+	// deleted with ClickHouse's next cleanup.
+	for _, sql := range []string{
+		"ALTER TABLE events MODIFY SETTING old_parts_lifetime = 0",
+		"ALTER TABLE events_v2 MODIFY SETTING min_rows_to_fsync_after_merge = 1, old_parts_lifetime = 0",
+	} {
+		if err := s.nodes[0].conn.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
 	for i, month := range months {
 		slog.Info("converting events to a faster format", "month", month, "number", i+1, "of", len(months))
 		if err := s.convertMonth(ctx, month, skip); err != nil {
 			return fmt.Errorf("month %s: %w", month, err)
 		}
 	}
-	if err := s.nodes[0].conn.Exec(ctx, "DROP TABLE events SYNC"); err != nil {
-		return err
+	for _, sql := range []string{
+		"ALTER TABLE events_v2 RESET SETTING old_parts_lifetime",
+		"ALTER TABLE events_v2 RESET SETTING min_rows_to_fsync_after_merge",
+		"DROP TABLE events SYNC", // last, because it ends the conversion
+	} {
+		if err := s.nodes[0].conn.Exec(ctx, sql); err != nil {
+			return err
+		}
 	}
 	slog.Info("all events are converted, queries work again")
 	return nil
@@ -86,31 +108,37 @@ func (s *Store) convertMonth(ctx context.Context, month string, skip func(*postg
 	if err := s.nodes[0].conn.Exec(ctx, "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
 		return err
 	}
-	inserted, err := s.insert(ctx, clickhouse.Settings{"insert_deduplicate": 0}, func(add func(*postgres.Event) error) error {
-		rows, err := s.nodes[0].conn.Query(ctx, `SELECT project_id, event, timestamp, received_at, uuid, distinct_id, properties
-			FROM events WHERE _partition_id = $1`, month)
+	rows, err := s.nodes[0].conn.Query(ctx, `SELECT project_id, event, timestamp, received_at, uuid, distinct_id, properties
+		FROM events WHERE _partition_id = $1`, month)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var e postgres.Event
+	var project, inserted uint64
+	for more := true; more; {
+		n, err := s.insert(ctx, clickhouse.Settings{"insert_deduplicate": 0}, func(add func(*postgres.Event) error) error {
+			for range maxConvertEvents {
+				if more = rows.Next(); !more {
+					return rows.Err()
+				}
+				if err := rows.Scan(&project, &e.Name, &e.Timestamp, &e.ReceivedAt, (*uuid.UUID)(&e.UUID), &e.DistinctID, &e.Properties); err != nil {
+					return err
+				}
+				e.ProjectID = int64(project)
+				if skip(&e) {
+					continue
+				}
+				if err := add(&e); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		var e postgres.Event
-		var project uint64
-		for rows.Next() {
-			if err := rows.Scan(&project, &e.Name, &e.Timestamp, &e.ReceivedAt, (*uuid.UUID)(&e.UUID), &e.DistinctID, &e.Properties); err != nil {
-				return err
-			}
-			e.ProjectID = int64(project)
-			if skip(&e) {
-				continue
-			}
-			if err := add(&e); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return err
+		inserted += n
 	}
 	var stored uint64
 	if err := s.nodes[0].conn.QueryRow(ctx, "SELECT count() FROM events_v2 WHERE _partition_id = $1", month).Scan(&stored); err != nil {

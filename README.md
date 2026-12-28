@@ -259,10 +259,11 @@ One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. S
 `QUERY_MEMORY_MB` to change it.
 
 **Upgrading from a version before properties were split.** The new server converts the events in
-ClickHouse when it starts, one month at a time. It needs free disk for one more month, and it can
-be stopped and started again. Until it is done, queries return `503`. New events are accepted
-meanwhile and show up afterwards. There is no way back to the older version, so make a backup of
-both databases first.
+ClickHouse when it starts, one month at a time. It can be stopped and started again. 100 million
+events took 4 minutes on an Apple M5 Max. Have one and a half times as much free disk as ClickHouse
+uses, because files that it merges meanwhile are only deleted later. Until it is done, queries
+return `503`. New events are accepted and show up afterwards. There is no way back to the older
+version, so make a backup of both databases first.
 
 ## Two ClickHouse servers
 

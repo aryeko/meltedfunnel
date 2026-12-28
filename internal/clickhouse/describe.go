@@ -55,7 +55,7 @@ func (s *Store) Describe(ctx context.Context) (*Info, error) {
 func (s *Store) Explain(ctx context.Context, sql string, args ...any) ([]string, error) {
 	conn := s.inOrder()[0].conn // the log of queries is not copied
 	line := func(rows driver.Rows) (l string, err error) { return l, rows.Scan(&l) }
-	plan, err := collect(ctx, conn, line, "EXPLAIN indexes = 1 "+sql, args...)
+	plan, err := collect(s.limited(ctx), conn, line, "EXPLAIN indexes = 1 "+sql, args...)
 	if err != nil {
 		return nil, err
 	}

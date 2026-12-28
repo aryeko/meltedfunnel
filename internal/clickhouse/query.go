@@ -200,10 +200,13 @@ var ErrTooMuchMemory = errors.New("the query needs too much memory")
 
 const codeMemoryLimit = 241
 
-// limited keeps one heavy query from taking the memory that all others need.
+// limited keeps one heavy query from taking the memory that all others need, and joins links
+// the right way around. With a filter, ClickHouse expects very few events, so it would look up
+// every link in a table of all matching events, instead of every event in a table of links.
 func (s *Store) limited(ctx context.Context, options ...clickhouse.QueryOption) context.Context {
+	settings := clickhouse.Settings{"query_plan_join_swap_table": "false"}
 	if s.QueryMemory > 0 {
-		options = append(options, clickhouse.WithSettings(clickhouse.Settings{"max_memory_usage": s.QueryMemory}))
+		settings["max_memory_usage"] = s.QueryMemory
 	}
-	return clickhouse.Context(ctx, options...)
+	return clickhouse.Context(ctx, append(options, clickhouse.WithSettings(settings))...)
 }

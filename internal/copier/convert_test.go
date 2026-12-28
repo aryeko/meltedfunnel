@@ -3,6 +3,7 @@ package copier
 import (
 	_ "embed"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,13 @@ func TestConvertsOldEvents(t *testing.T) {
 	d.expectSame(t, 1350)
 	if old, err := d.to.HasOldEvents(t.Context()); err != nil || old {
 		t.Errorf("the old table is still there (%v)", err)
+	}
+	var settings string
+	if err := old.QueryRow(t.Context(), `SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = 'events_v2'`).Scan(&settings); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(settings, "old_parts_lifetime") || strings.Contains(settings, "after_merge") {
+		t.Errorf("settings of the conversion are left: %s", settings)
 	}
 
 	want := map[string]string{}

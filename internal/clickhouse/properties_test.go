@@ -45,8 +45,9 @@ func TestProperties(t *testing.T) {
 		{`" "`, " "},
 	}
 	at := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	texts := []string{`{}`} // without the property
-	want := map[string]int64{none: 1}
+	// One event without the property, and one with a number that ClickHouse cannot read.
+	texts := []string{`{}`, `{"p": "Chrome", "big": 1e400}`}
+	want := map[string]int64{none: 1, "Chrome": 1}
 	for _, c := range cases {
 		texts = append(texts, `{"p": `+c.json+`, "it's": 1, "a \"name\"": 1.10}`)
 		want[c.value]++
@@ -115,7 +116,7 @@ func TestProperties(t *testing.T) {
 		}
 	}
 	names, err := store.PropertyNames(t.Context(), 1, nil, 10)
-	if want := []string{`a "name"`, "it's", "p"}; err != nil || !slices.Equal(names, want) {
+	if want := []string{"p", `a "name"`, "it's", "big"}; err != nil || !slices.Equal(names, want) {
 		t.Errorf("got names %q, want %q (%v)", names, want, err)
 	}
 }
