@@ -5,7 +5,16 @@ EVENTS ?= 1000000
 SEED ?= 1
 export BENCH_USER := $(shell id -u):$(shell id -g)
 
-.PHONY: up observe down web bench load verify test e2e check
+.DEFAULT_GOAL := help
+.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test e2e check
+
+help: ## List these commands
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
+demo: export DEMO_DATA = 1
+demo: export ADMIN_PASSWORD ?= melted-funnel
+demo: up ## Start with a project of made-up data. The password is melted-funnel
+	@echo "Open http://localhost:8000 and log in with: $$ADMIN_PASSWORD"
 
 up: ## Start the server and both databases
 	docker compose up -d --build
@@ -21,6 +30,15 @@ web: ## Build the dashboard's pages into web/dist, for a server that runs withou
 
 bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed or outage. See bench/README.md
 	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) LOGINS=$(LOGINS) bench/run.sh $(RUN)
+
+lab: ## Replay a step on this machine: STEP=0 to 5. See docs/lab.md
+	bench/lab.sh $(STEP)
+
+lab-compare: ## Show the replayed steps side by side
+	bench/lab.sh compare
+
+lab-down: ## Remove the containers and data of the lab
+	bench/lab.sh down
 
 # The events are months old, so by default the server would drop them from Postgres.
 load: export KEEP_WEEKS = 0

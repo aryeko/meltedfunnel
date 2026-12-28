@@ -55,6 +55,8 @@ of these.
 A wait also lowers what the client can send: 256 connections that each wait 10 ms are at
 most 25,600 requests a second. Raise `CONNECTIONS` to see past that.
 
+`CPUS` (4) caps the server and each database. Published results use 4, and `report.json` doesn't record it.
+
 `BENCH_CPUS` (4) caps the client in Docker. If a run is invalid because the generator fell
 behind, raise it, and compare only runs that used the same value.
 
