@@ -2,6 +2,8 @@
 #   docker compose up -d --build                            server and databases
 #   docker compose --profile observability up -d --build    with Prometheus and Grafana
 #
+# CPUS is the most CPUs that each database and the server may use. All published results use 4.
+#
 # Passwords and keys here are for local use. Every port is bound to 127.0.0.1.
 name: meltedfunnel
 
@@ -30,7 +32,7 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
-    cpus: 4
+    cpus: ${CPUS:-4}
     mem_limit: 8g
 
   # Holds a copy of every event and answers all queries.
@@ -51,7 +53,7 @@ services:
       timeout: 3s
       retries: 60
     ulimits: { nofile: 262144 }
-    cpus: 4
+    cpus: ${CPUS:-4}
     mem_limit: 8g
 
   server:
@@ -91,7 +93,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       clickhouse: { condition: service_started } # events are stored while it is down
-    cpus: 4
+    cpus: ${CPUS:-4}
     mem_limit: 2g
 
   # Loads benchmark data and measures. Runs only when asked: make load, make bench.

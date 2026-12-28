@@ -36,6 +36,8 @@ Every step follows the same loop:
 - Compare before and after with the same workload, data and machine.
 - Keep every step runnable and reproducible, with its own git tag and write-up.
 - Keep the repo clean enough for a stranger to clone and follow.
+- When a step is done, add it to the table and chart in the [README](README.md), to
+  [docs/results.md](docs/results.md), and to the [lab](docs/lab.md) and `bench/lab.sh`.
 
 ## Roadmap
 
