@@ -68,10 +68,16 @@ func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) er
 	if err != nil {
 		return err
 	}
-	// By default, the files of a dropped month stay for another 8 minutes. The new table has
-	// that month on disk by then, so they only take space.
-	if err := s.conn.Exec(ctx, "ALTER TABLE events MODIFY SETTING old_parts_lifetime = 0"); err != nil {
-		return err
+	// By default, files that were dropped or merged stay for another 8 minutes, in case the
+	// disk does not have the merged ones yet. That took twice the size of all events. So have
+	// merged files on disk at once while this runs, and delete the ones they replace.
+	for _, sql := range []string{
+		"ALTER TABLE events MODIFY SETTING old_parts_lifetime = 0",
+		"ALTER TABLE events_v2 MODIFY SETTING min_rows_to_fsync_after_merge = 1, old_parts_lifetime = 0",
+	} {
+		if err := s.conn.Exec(ctx, sql); err != nil {
+			return err
+		}
 	}
 	for i, month := range months {
 		slog.Info("converting events to a faster format", "month", month, "number", i+1, "of", len(months))
@@ -79,8 +85,14 @@ func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) er
 			return fmt.Errorf("month %s: %w", month, err)
 		}
 	}
-	if err := s.conn.Exec(ctx, "DROP TABLE events SYNC"); err != nil {
-		return err
+	for _, sql := range []string{
+		"ALTER TABLE events_v2 RESET SETTING old_parts_lifetime",
+		"ALTER TABLE events_v2 RESET SETTING min_rows_to_fsync_after_merge",
+		"DROP TABLE events SYNC", // last, because it ends the conversion
+	} {
+		if err := s.conn.Exec(ctx, sql); err != nil {
+			return err
+		}
 	}
 	slog.Info("all events are converted, queries work again")
 	return nil
