@@ -3,3 +3,6 @@ bin
 bench
 docs
 observability
+web/node_modules
+web/dist
+web/e2e

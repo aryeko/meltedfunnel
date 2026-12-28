@@ -411,6 +411,14 @@ func testTimeline(t *testing.T, h http.Handler) {
 		"results":[[{"country":"IL","plan":{"seats":3}},"ann"]]}`)
 }
 
+// The second page starts within three events of the same time.
+func TestTimelineOffset(t *testing.T) {
+	h := setup(t)
+	id := "00000000-0000-0000-0000-0000000000"
+	expect(t, h, events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"limit":2,"offset":2`),
+		`{"columns":["uuid","event","timestamp"],"offset":2,"limit":2,"hasMore":false,"results":[["`+id+`05","view","2026-10-07T12:00:00Z"],["`+id+`03","view","2026-10-04T23:00:00Z"]]}`)
+}
+
 func TestRejects(t *testing.T) {
 	h := setup(t)
 	ok := trends("2026-10-04", "2026-10-08", views)
@@ -450,6 +458,7 @@ func TestRejects(t *testing.T) {
 		{"other filter", "", "", strings.Replace(bob, `"exact"`, `"icontains"`, 1), 400, "invalid_input", "filter"},
 		{"no range", "", "", strings.Replace(bob, "2026-10-01T00:00:00Z", "", 1), 400, "invalid_input", "after and before"},
 		{"events limit", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"limit":101`), 400, "invalid_input", "limit"},
+		{"events offset", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"offset":-1`), 400, "invalid_input", "offset"},
 		{"person and filter", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"personId":"ann"`), 400, "invalid_input", "personId"},
 		{"other order", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"orderBy":["event"]`), 400, "invalid_input", "orderBy"},
 		{"one step", "", "", asFunnel(funnel(view, "")), 400, "invalid_input", "2 to 10 steps"},

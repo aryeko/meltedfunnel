@@ -218,7 +218,7 @@ type timelineResponse struct {
 
 func (h *Handler) timeline(ctx context.Context, projectID int64, q timeline) (timelineResponse, error) {
 	events, err := h.listEvents(ctx, projectID, q)
-	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.Limit, Limit: q.Limit}
+	response := timelineResponse{Columns: q.columns, Results: [][]any{}, HasMore: len(events) > q.Limit, Limit: q.Limit, Offset: q.Offset}
 	for _, e := range events[:min(len(events), q.Limit)] {
 		values := map[string]any{
 			"uuid":        e.UUID,
@@ -242,7 +242,7 @@ func (h *Handler) listEvents(ctx context.Context, projectID int64, q timeline) (
 	if !h.postgres.Answering() {
 		return h.events.Timeline(ctx, projectID, q.Timeline)
 	}
-	if q.ID == "" || q.Person || q.Event != "" || q.OldestFirst {
+	if q.ID == "" || q.Person || q.Event != "" || q.OldestFirst || q.Offset > 0 {
 		return nil, errUpgrading
 	}
 	return h.postgres.UserTimeline(ctx, projectID, q.ID, q.After, q.Before, q.Limit)
