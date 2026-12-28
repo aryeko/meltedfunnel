@@ -28,7 +28,7 @@ func CheckSaved(saved []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = parse(body)
+	_, _, err = parse(body)
 	return err
 }
 

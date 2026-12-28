@@ -32,6 +32,28 @@ func WaitUntilCopied(ctx context.Context, databaseURL string) (time.Duration, er
 	return time.Since(start), nil
 }
 
+// WaitUntilConverted waits until the server has moved all events of an older version to the
+// table for this one, which it does first.
+func WaitUntilConverted(ctx context.Context, clickHouseURL string) error {
+	columns, err := clickhouse.Open(clickHouseURL, 1, metrics.New())
+	if err != nil {
+		return err
+	}
+	defer columns.Close()
+	ctx, cancel := context.WithTimeout(ctx, maxCatchUp)
+	defer cancel()
+	for {
+		if old, err := columns.HasOldEvents(ctx); err != nil || !old {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait until old events are converted: %w", ctx.Err())
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // CompareDatabases checks that both databases hold the same events, for each project and
 // week. All events must have been copied, and none dropped from Postgres.
 func CompareDatabases(ctx context.Context, databaseURL, clickHouseURL string) error {

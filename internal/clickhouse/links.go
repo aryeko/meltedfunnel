@@ -10,7 +10,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/people"
 )
 
-// Queries that count people add linkSQL after FROM events, and use personSQL in place of
+// Queries that count people add linkSQL after the events, and use personSQL in place of
 // distinct_id. The project must be their first argument.
 const (
 	linkSQL = `
@@ -71,7 +71,7 @@ func (s *Store) Logins(ctx context.Context) ([]people.Login, error) {
 	all, err := collectOn(ctx, s, func(rows driver.Rows) (p parsed, err error) {
 		p.login, p.ok, err = scanLogin(rows)
 		return p, err
-	}, `SELECT project_id, event, distinct_id, properties FROM events
+	}, `SELECT project_id, event, distinct_id, properties FROM events_v2
 		WHERE event IN ($1, $2) ORDER BY timestamp, toString(uuid)`, people.Identify, people.Alias)
 	if err != nil {
 		return nil, err
@@ -87,10 +87,11 @@ func (s *Store) Logins(ctx context.Context) ([]people.Login, error) {
 
 func scanLogin(rows driver.Rows) (people.Login, bool, error) {
 	var project uint64
-	var event, distinctID, properties string
+	var event, distinctID string
+	var properties map[string]string
 	if err := rows.Scan(&project, &event, &distinctID, &properties); err != nil {
 		return people.Login{}, false, err
 	}
-	l, ok := people.ParseLogin(int64(project), event, distinctID, []byte(properties))
+	l, ok := people.ParseLogin(int64(project), event, distinctID, joinProperties(properties))
 	return l, ok, nil
 }

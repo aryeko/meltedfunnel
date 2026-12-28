@@ -36,13 +36,16 @@ type Handler struct {
 	events   *clickhouse.Store
 	access   *access.Access
 	running  chan struct{} // holds one value for each query that runs now
+	cache    cache
 }
 
 // NewHandler returns a handler that lets access decide who may ask. Queries go to events,
 // or to Postgres while that has events that are not copied yet. At most maxQueries run at
-// once, which leaves CPU for storing events. Others wait.
-func NewHandler(a *access.Access, pg *postgres.Store, events *clickhouse.Store, maxQueries int) *Handler {
-	return &Handler{postgres: pg, events: events, access: a, running: make(chan struct{}, maxQueries)}
+// once, which leaves CPU for storing events. Others wait. The answer for a chart is kept for
+// some time, or not at all if keep is 0.
+func NewHandler(a *access.Access, pg *postgres.Store, events *clickhouse.Store, maxQueries int, keep time.Duration) *Handler {
+	return &Handler{postgres: pg, events: events, access: a, running: make(chan struct{}, maxQueries),
+		cache: cache{keep: keep, answers: map[string]*answer{}}}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -56,17 +59,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		api.WriteError(w, err)
 		return
 	}
-	parsed, err := parse(body)
+	parsed, fresh, err := parse(body)
 	if err != nil {
 		api.WriteError(w, api.Invalid(err.Error()))
 		return
 	}
-	h.answer(w, r, func(ctx context.Context) (any, error) {
+	// The latest events should show at once that something arrived, and are quick to find.
+	if q, ok := parsed.(timeline); ok {
+		h.answer(w, r, func(ctx context.Context) (any, error) { return h.timeline(ctx, projectID, q) })
+		return
+	}
+	key := fmt.Sprintf("%d %#v", projectID, parsed)
+	h.chart(w, r, key, fresh, func(ctx context.Context) (any, error) {
 		switch q := parsed.(type) {
 		case trend:
 			return h.trend(ctx, projectID, q)
-		case timeline:
-			return h.timeline(ctx, projectID, q)
 		case funnel:
 			return h.funnel(ctx, projectID, q)
 		case retention:
@@ -80,25 +87,56 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) answer(w http.ResponseWriter, r *http.Request, query func(context.Context) (any, error)) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	var response any
-	var err error
+	response, err := h.run(ctx, query)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	api.Write(w, http.StatusOK, response)
+}
+
+// chart answers from the cache if it can. The key must hold all that the answer depends on.
+func (h *Handler) chart(w http.ResponseWriter, r *http.Request, key string, fresh bool, query func(context.Context) (any, error)) {
+	a, earlier, err := h.cache.get(r.Context(), key, fresh, func(ctx context.Context) (any, error) { return h.run(ctx, query) })
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	response := struct {
+		Answer      jsontext.Value `json:",embed"`
+		IsCached    bool           `json:"is_cached,omitzero"`
+		LastRefresh time.Time      `json:"last_refresh,omitzero"`
+	}{Answer: a.body}
+	if earlier {
+		response.IsCached, response.LastRefresh = true, a.asked.UTC()
+	}
+	api.Write(w, http.StatusOK, response)
+}
+
+// run waits for its turn and runs a query.
+func (h *Handler) run(ctx context.Context, query func(context.Context) (any, error)) (any, error) {
 	select {
 	case h.running <- struct{}{}:
-		response, err = query(ctx)
-		<-h.running
 	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-h.running }()
+	response, err := query(ctx)
+	// A database reports a cancelled query with its own error, so ask the context.
+	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}
+	return response, err
+}
+
+func writeError(w http.ResponseWriter, err error) {
 	switch {
-	case err == nil:
-		api.Write(w, http.StatusOK, response)
-	// A database reports a cancelled query with its own error, so ask the context.
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded):
 		api.WriteError(w, &api.Error{Status: http.StatusGatewayTimeout, Kind: "server_error", Code: "query_timeout",
 			Detail: "the query was stopped after " + timeout.String()})
-	case ctx.Err() != nil:
+	case errors.Is(err, context.Canceled):
 		slog.Debug("the client went away", "error", err)
-	case errors.Is(err, errUpgrading):
+	case errors.Is(err, errUpgrading), errors.Is(err, clickhouse.ErrConverting):
 		api.WriteError(w, &api.Error{Status: http.StatusServiceUnavailable, Kind: "server_error", Code: "upgrading",
 			Detail: "this query works once all events from before the upgrade are copied"})
 	case errors.Is(err, clickhouse.ErrTooMuchMemory):

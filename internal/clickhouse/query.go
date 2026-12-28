@@ -19,7 +19,7 @@ func EventsPerDayQuery(projectID int64, event string, from, to time.Time, filter
 	matching, args := where(filters, projectID, event, day(from), day(to))
 	return Query{`
 SELECT toDate32(timestamp) AS day, count()
-FROM events
+FROM events_v2 AS events
 WHERE project_id = $1 AND event = $2 AND toDate32(timestamp) >= toDate32($3) AND toDate32(timestamp) < toDate32($4)` + matching + `
 GROUP BY day ORDER BY day`, args}
 }
@@ -35,7 +35,7 @@ func UsersPerWeekQuery(projectID int64, from, to time.Time, filters []Filter) Qu
 	matching, args := where(filters, projectID, day(from), day(to))
 	return Query{`
 SELECT ` + weekSQL + ` AS week, uniqExact(` + personSQL + `)
-FROM events` + linkSQL + `
+FROM events_v2 AS events` + linkSQL + `
 WHERE project_id = $1 AND toDate32(timestamp) >= toDate32($2) AND toDate32(timestamp) < toDate32($3)` + matching + `
 GROUP BY week ORDER BY week`, args}
 }
@@ -52,8 +52,8 @@ func TopValuesQuery(projectID int64, event, property string, from, to time.Time,
 	return Query{`
 SELECT ` + valueSQL("raw", "$5") + ` AS value, sum(events) AS total
 FROM (
-    SELECT JSONExtractRaw(properties, $6) AS raw, count() AS events
-    FROM events
+    SELECT properties[$6] AS raw, count() AS events
+    FROM events_v2 AS events
     WHERE project_id = $1 AND event = $2 AND toDate32(timestamp) >= toDate32($3) AND toDate32(timestamp) < toDate32($4)` + matching + `
     GROUP BY raw
 )
@@ -119,7 +119,7 @@ func TimelineQuery(projectID int64, t Timeline) Query {
 	// It orders by the text of uuid, because ClickHouse compares the second half of a UUID first.
 	return Query{`
 SELECT toString(uuid), event, timestamp, properties, distinct_id
-FROM events
+FROM events_v2 AS events
 WHERE project_id = $1` + matching + `
     AND timestamp >= fromUnixTimestamp64Micro(` + arg(storable(first).UnixMicro()) + `, 'UTC')
     AND timestamp <= fromUnixTimestamp64Micro(` + arg(storable(last).UnixMicro()) + `, 'UTC')
@@ -142,9 +142,11 @@ func (s *Store) Timeline(ctx context.Context, projectID int64, t Timeline) ([]po
 	return ask(ctx, s, metrics.QueryTimeline, func(rows driver.Rows) (postgres.Event, error) {
 		e := postgres.Event{ProjectID: projectID}
 		var id string
-		if err := rows.Scan(&id, &e.Name, &e.Timestamp, &e.Properties, &e.DistinctID); err != nil {
+		var properties map[string]string
+		if err := rows.Scan(&id, &e.Name, &e.Timestamp, &properties, &e.DistinctID); err != nil {
 			return e, err
 		}
+		e.Properties = joinProperties(properties)
 		var err error
 		e.UUID, err = uuid.Parse(id)
 		return e, err
@@ -167,7 +169,7 @@ func (s *Store) PersonIDs(ctx context.Context, projectID int64, id string) ([]Pe
 		return p, rows.Scan(&p.DistinctID, &p.Events, &p.FirstSeen, &p.LastSeen)
 	}, Query{`
 SELECT distinct_id, count(), min(timestamp) AS first_seen, max(timestamp)
-FROM events
+FROM events_v2 AS events
 WHERE project_id = $1 AND distinct_id IN (` + personIDsSQL + `)
 GROUP BY distinct_id
 ORDER BY distinct_id = ` + personNameSQL + ` DESC, first_seen, distinct_id LIMIT $3`, []any{projectID, id, maxPersonIDs}})
@@ -182,6 +184,9 @@ func scanBucket(rows driver.Rows) (b postgres.Bucket, err error) {
 
 // ask runs a query and reads every row, timing it.
 func ask[T any](ctx context.Context, s *Store, name string, scan func(driver.Rows) (T, error), q Query) ([]T, error) {
+	if err := s.checkConverted(ctx); err != nil {
+		return nil, err
+	}
 	defer s.metrics.ObserveQuery(name, metrics.StageExecute, time.Now())
 	rows, err := collectOn(s.limited(ctx), s, scan, q.SQL, q.Args...)
 	if e, ok := errors.AsType[*clickhouse.Exception](err); ok && e.Code == codeMemoryLimit {

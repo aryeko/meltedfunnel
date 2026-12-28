@@ -78,7 +78,7 @@ func (s *Store) check(ctx context.Context) {
 			state := int32(down)
 			var tables, delay, missing uint64
 			err := n.checks.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)) FROM system.replicas
-				WHERE database = currentDatabase() AND table IN ('events', 'person_links')`).Scan(&tables, &delay, &missing)
+				WHERE database = currentDatabase() AND table IN ('events_v2', 'person_links')`).Scan(&tables, &delay, &missing)
 			switch {
 			case err != nil:
 			// The delay counts from when a part was written. One that was merged just now looks
@@ -227,14 +227,20 @@ func (s *Store) createCopies(ctx context.Context) error {
 	var single, copied, empty []*node
 	var errs []error
 	for _, n := range s.nodes {
-		var plain, replicated uint64
-		if err := n.conn.QueryRow(ctx, `SELECT countIf(engine NOT LIKE 'Replicated%'), countIf(engine LIKE 'Replicated%') FROM (
-				SELECT engine FROM system.tables WHERE database = currentDatabase() AND name IN ('events', 'person_links')
+		var old, plain, replicated uint64
+		if err := n.conn.QueryRow(ctx, `SELECT countIf(engine = 'old'), countIf(engine != 'old' AND engine NOT LIKE 'Replicated%'), countIf(engine LIKE 'Replicated%') FROM (
+				SELECT engine FROM system.tables WHERE database = currentDatabase() AND name IN ('events_v2', 'person_links')
+				UNION ALL -- of an older version
+				SELECT 'old' FROM system.tables WHERE database = currentDatabase() AND name = 'events'
 				UNION ALL -- left by a conversion that was cut off
-				SELECT 'detached' FROM system.detached_tables WHERE database = currentDatabase() AND table IN ('events', 'person_links')
-			)`).Scan(&plain, &replicated); err != nil {
+				SELECT 'detached' FROM system.detached_tables WHERE database = currentDatabase() AND table IN ('events_v2', 'person_links')
+			)`).Scan(&old, &plain, &replicated); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", n.addr, err))
 			continue
+		}
+		// Afterwards, with a server down, nobody could tell whether it still had old events.
+		if old > 0 {
+			return fmt.Errorf("%s has events of an older version: start once with only this server in CLICKHOUSE_URL, until they are converted", n.addr)
 		}
 		switch {
 		case plain > 0:
@@ -277,7 +283,7 @@ func (s *Store) createCopies(ctx context.Context) error {
 // createTables creates the tables on an empty server, which then fetches all events. If it
 // replaces one whose disk was lost, Keeper must forget the old one first.
 func (n *node) createTables(ctx context.Context) error {
-	for table, sql := range map[string]string{"events": schema, "person_links": linksSchema} {
+	for table, sql := range map[string]string{"events_v2": schema, "person_links": linksSchema} {
 		sql = strings.Replace(sql, "ENGINE = ", "ENGINE = Replicated", 1)
 		err := n.conn.Exec(ctx, sql)
 		if e, ok := errors.AsType[*clickhouse.Exception](err); ok && e.Code == codeReplicaExists {
@@ -309,7 +315,7 @@ func (n *node) forget(ctx context.Context, table string) error {
 // convert turns the tables of a single server into the first copy, without rewriting events.
 // It can be repeated if it was cut off.
 func (n *node) convert(ctx context.Context) error {
-	for table, sql := range map[string]string{"events": schema, "person_links": linksSchema} {
+	for table, sql := range map[string]string{"events_v2": schema, "person_links": linksSchema} {
 		var detached uint64
 		if err := n.conn.QueryRow(ctx, `SELECT count() FROM system.detached_tables
 			WHERE database = currentDatabase() AND table = $1`, table).Scan(&detached); err != nil {
@@ -342,7 +348,7 @@ func (n *node) convert(ctx context.Context) error {
 // Keeper lost its data. While Keeper is down it returns an error.
 func (n *node) restore(ctx context.Context) error {
 	tables, err := collect(ctx, n.conn, func(rows driver.Rows) (t string, err error) { return t, rows.Scan(&t) },
-		`SELECT table FROM system.replicas WHERE database = currentDatabase() AND is_readonly AND table IN ('events', 'person_links')`)
+		`SELECT table FROM system.replicas WHERE database = currentDatabase() AND is_readonly AND table IN ('events_v2', 'person_links')`)
 	if err != nil {
 		return err
 	}

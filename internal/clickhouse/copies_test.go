@@ -117,7 +117,7 @@ func TestInsertsReachEveryCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, server := range servers { // without waiting
-			if n := rows(t, server, "events"); n != 100 {
+			if n := rows(t, server, "events_v2"); n != 100 {
 				t.Errorf("server %d has %d events, want 100", i, n)
 			}
 			if n := rows(t, server, "person_links FINAL"); n != 1 {
@@ -133,7 +133,7 @@ func TestCopiesASingleServer(t *testing.T) {
 	for name, second := range map[string]bool{"first server": false, "second server": true} {
 		t.Run(name, func(t *testing.T) {
 			for _, server := range servers {
-				exec(t, server, "DROP TABLE IF EXISTS events SYNC")
+				exec(t, server, "DROP TABLE IF EXISTS events_v2 SYNC")
 				exec(t, server, "DROP TABLE IF EXISTS person_links SYNC")
 			}
 			old := 0
@@ -146,7 +146,7 @@ func TestCopiesASingleServer(t *testing.T) {
 			}
 			insert(t, single, "a:1", 0, 100)
 			if second { // as if the upgrade was cut off at its worst moment
-				exec(t, servers[old], "DETACH TABLE events SYNC")
+				exec(t, servers[old], "DETACH TABLE events_v2 SYNC")
 			}
 			store := openStore(t, url)
 			for range 2 {
@@ -154,10 +154,10 @@ func TestCopiesASingleServer(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			eventually(t, servers[1-old], "events", 100)
+			eventually(t, servers[1-old], "events_v2", 100)
 			insert(t, store, "a:2", 100, 50)
 			for _, server := range servers {
-				eventually(t, server, "events", 150)
+				eventually(t, server, "events_v2", 150)
 			}
 		})
 	}
@@ -259,7 +259,7 @@ func TestSurvivesLosingEitherServer(t *testing.T) {
 		count()
 		p.set(false)
 		// The next one goes down only when this one is used again.
-		eventually(t, servers[i], "events", want)
+		eventually(t, servers[i], "events_v2", want)
 		time.Sleep(2500 * time.Millisecond)
 	}
 	for _, p := range proxies {
@@ -281,20 +281,20 @@ func TestStoresABatchThatWasLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	insert(t, store, "a:1", 0, 100)
-	exec(t, servers[1], "SYSTEM STOP FETCHES events")
+	exec(t, servers[1], "SYSTEM STOP FETCHES events_v2")
 	alone := openStore(t, serversOf(t, url)[0])
 	insert(t, alone, "a:2", 100, 100)
 	if err := store.InsertMissing(t.Context(), "a:2", batch(100, 100)); !errors.Is(err, clickhouse.ErrCopyMissing) {
 		t.Fatalf("got %v while the batch can still arrive", err)
 	}
-	exec(t, servers[0], "DROP TABLE events SYNC")
-	exec(t, servers[1], "SYSTEM START FETCHES events")
+	exec(t, servers[0], "DROP TABLE events_v2 SYNC")
+	exec(t, servers[1], "SYSTEM START FETCHES events_v2")
 	if err := store.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, servers[0], "events", 100)
+	eventually(t, servers[0], "events_v2", 100)
 	insert(t, store, "a:2", 100, 100)
-	if n := rows(t, servers[1], "events"); n != 100 {
+	if n := rows(t, servers[1], "events_v2"); n != 100 {
 		t.Fatalf("%d events, so ClickHouse did not skip the batch and this tests nothing", n)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -310,12 +310,12 @@ func TestStoresABatchThatWasLost(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	for _, server := range servers {
-		eventually(t, server, "events", 200)
+		eventually(t, server, "events_v2", 200)
 	}
 	if err := store.InsertMissing(t.Context(), "a:2", batch(100, 100)); err != nil {
 		t.Fatal(err)
 	}
-	if n := rows(t, servers[0], "events"); n != 200 {
+	if n := rows(t, servers[0], "events_v2"); n != 200 {
 		t.Errorf("%d events after storing none that is missing, want 200", n)
 	}
 }
@@ -366,7 +366,7 @@ func TestLeavesNoOldEventsOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	insert(t, before, "a:1", 0, 10)
-	exec(t, servers[1], "SYSTEM STOP FETCHES events")
+	exec(t, servers[1], "SYSTEM STOP FETCHES events_v2")
 	insert(t, openStore(t, serversOf(t, base)[0]), "a:2", 10, 10)
 	time.Sleep(7500 * time.Millisecond) // until it counts as behind
 	proxies[0].set(true)
@@ -378,9 +378,23 @@ func TestLeavesNoOldEventsOut(t *testing.T) {
 	if n, err := after.Count(t.Context()); err == nil {
 		t.Errorf("counted %d events on a server that lacks some", n)
 	}
-	exec(t, servers[1], "SYSTEM START FETCHES events")
-	eventually(t, servers[1], "events", 20)
+	exec(t, servers[1], "SYSTEM START FETCHES events_v2")
+	eventually(t, servers[1], "events_v2", 20)
 	if n, err := after.Count(t.Context()); err != nil || n != 20 {
 		t.Errorf("%d events, %v, once the server has all 20", n, err)
+	}
+}
+
+// Events of an older version have to be converted by one server, before there are copies.
+func TestRefusesToCopyOldEvents(t *testing.T) {
+	url, servers := newCopies(t)
+	exec(t, servers[1], "CREATE TABLE events (project_id UInt64) ENGINE = MergeTree ORDER BY project_id")
+	store := openStore(t, url)
+	if err := store.CreateTables(t.Context()); err == nil || !strings.Contains(err.Error(), "older version") {
+		t.Errorf("got %v, want a refusal", err)
+	}
+	exec(t, servers[1], "DROP TABLE events SYNC")
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Error(err)
 	}
 }

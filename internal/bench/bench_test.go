@@ -160,7 +160,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
+	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4, 0)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, handler)
 	server := httptest.NewServer(mux)
@@ -196,12 +196,12 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	// One missing event must be noticed, by the comparison and in the answers.
 	db := clickhousetest.Connect(t, clickHouseURL)
 	var uuid string
-	if err := db.QueryRow(ctx, `SELECT toString(min(uuid)) FROM events
+	if err := db.QueryRow(ctx, `SELECT toString(min(uuid)) FROM events_v2
 		WHERE project_id = $1 AND event = 'page_viewed'`, dataset.Checks[0].Project).Scan(&uuid); err != nil {
 		t.Fatal(err)
 	}
 	// Copied tables refuse a DELETE with a subquery.
-	if err := db.Exec(ctx, `DELETE FROM events WHERE uuid = toUUID($1)`, uuid); err != nil {
+	if err := db.Exec(ctx, `DELETE FROM events_v2 WHERE uuid = toUUID($1)`, uuid); err != nil {
 		t.Fatal(err)
 	}
 	if err := bench.CompareDatabases(ctx, url, clickHouseURL); err == nil {
@@ -257,7 +257,7 @@ func TestLoadsIntoClickHouseOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
+	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4, 0)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, handler)
 	server := httptest.NewServer(mux)

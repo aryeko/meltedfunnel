@@ -186,6 +186,11 @@ text, so write a number as `"7"`.
 
 Days and weeks are in UTC, and weeks start on Monday.
 
+The answer to a trend, breakdown, funnel or retention is kept in memory for a minute. If
+someone asks the same again, the answer has `"is_cached": true` and `last_refresh`, the time it
+was worked out. Add `"refresh": "force_blocking"` next to `query` for a new one. `QUERY_CACHE`
+sets how long answers are kept, and `0s` turns this off.
+
 To see which events and properties a project has, the most common first:
 
 ```bash
@@ -253,6 +258,12 @@ To keep a second copy of all events in ClickHouse, see
 One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
 `QUERY_MEMORY_MB` to change it.
 
+**Upgrading from a version before properties were split.** The new server converts the events in
+ClickHouse when it starts, one month at a time. It needs free disk for one more month, and it can
+be stopped and started again. Until it is done, queries return `503`. New events are accepted
+meanwhile and show up afterwards. There is no way back to the older version, so make a backup of
+both databases first.
+
 ## Two ClickHouse servers
 
 With one ClickHouse server, losing its disk loses every event older than Postgres keeps. A second
@@ -264,7 +275,8 @@ docker compose -f compose.yaml -f compose.copies.yaml up -d --build
 
 This also starts three small Keepers, which record what each server has. An install that has one
 server is converted when the server starts, and its events are then copied to the second one.
-**Back up first**: there is no automatic way back to one server.
+**Back up first**: there is no automatic way back to one server. A version from before properties
+were split has to be upgraded with one server first, and can get the second one afterwards.
 
 - **One server stops:** queries go to the other one, and new events are still copied. When it
   returns, it fetches what it missed before it answers queries again.
