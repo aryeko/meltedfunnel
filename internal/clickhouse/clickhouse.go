@@ -61,7 +61,14 @@ func Open(url string, poolSize int, m *metrics.Metrics) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("open ClickHouse: %w", err)
 		}
-		s.nodes = append(s.nodes, &node{addr: addr, conn: conn})
+		n := &node{addr: addr, conn: conn}
+		s.nodes = append(s.nodes, n)
+		if len(options.Addr) > 1 {
+			one.MaxOpenConns, one.MaxIdleConns = 2, 1 // one for watch, one for a writer
+			if n.checks, err = clickhouse.Open(&one); err != nil {
+				return nil, fmt.Errorf("open ClickHouse: %w", err)
+			}
+		}
 	}
 	if len(s.nodes) > 1 {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -92,6 +99,9 @@ func (s *Store) Close() {
 	s.stop()
 	for _, n := range s.nodes {
 		n.conn.Close()
+		if n.checks != nil {
+			n.checks.Close()
+		}
 	}
 }
 

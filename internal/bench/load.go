@@ -20,13 +20,15 @@ const maxEvents = days * 24 * 60 * 60 * 1000
 
 // Dataset describes what was loaded and holds the queries that check it.
 type Dataset struct {
-	Seed       uint64  `json:"seed"`
-	Events     int     `json:"events"`
-	Digest     string  `json:"digest"`
-	Logins     bool    `json:"logins"`      // whether three in ten IDs belong to another ID's person
-	TableBytes int64   `json:"table_bytes"` // in Postgres, without indexes
-	Indexes    []Index `json:"indexes"`     // in Postgres
-	Checks     []Check `json:"checks"`
+	Seed   uint64 `json:"seed"`
+	Events int    `json:"events"`
+	Digest string `json:"digest"`
+	Logins bool   `json:"logins"` // whether three in ten IDs belong to another ID's person
+	// ClickHouseOnly says that Postgres does not hold the events.
+	ClickHouseOnly bool    `json:"clickhouse_only,omitzero"`
+	TableBytes     int64   `json:"table_bytes"` // in Postgres, without indexes
+	Indexes        []Index `json:"indexes"`     // in Postgres
+	Checks         []Check `json:"checks"`
 }
 
 // ErrNotEmpty is returned when loading would delete events.
@@ -35,8 +37,10 @@ var ErrNotEmpty = errors.New("the events table is not empty")
 // Load fills the events table with a dataset. It writes with COPY, not through the
 // API, which would take hours for a large one. Existing events are deleted from both
 // databases if replace is set. No server may be running. The next one copies the events
-// to ClickHouse. logins says that AddLogins follows, which changes the answers.
-func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, count int, logins, replace bool, progress func(int)) (*Dataset, error) {
+// to ClickHouse. logins says that AddLogins follows, which changes the answers. With direct,
+// events go to ClickHouse only, for datasets that are too large for Postgres. That is enough
+// to time queries.
+func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, count int, logins, replace, direct bool, progress func(int)) (*Dataset, error) {
 	if count < 1 || count > maxEvents {
 		return nil, fmt.Errorf("events must be from 1 to %d", maxEvents)
 	}
@@ -79,16 +83,29 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 			return err
 		}
 		loaded := 0
+		next := func() *Event {
+			e := g.Next()
+			if e == nil {
+				return nil
+			}
+			a.add(e)
+			if loaded++; loaded%1_000_000 == 0 {
+				progress(loaded)
+			}
+			return e
+		}
+		if direct {
+			if err := insertDirectly(ctx, columns, ids, next); err != nil {
+				return err
+			}
+			return postgres.FinishDirectLoad(ctx, tx, count)
+		}
 		_, err = tx.CopyFrom(ctx, pgx.Identifier{"events"},
 			[]string{"project_id", "timestamp", "received_at", "uuid", "event", "distinct_id", "properties", "stored_xid"},
 			pgx.CopyFromFunc(func() ([]any, error) {
-				e := g.Next()
+				e := next()
 				if e == nil {
 					return nil, nil
-				}
-				a.add(e)
-				if loaded++; loaded%1_000_000 == 0 {
-					progress(loaded)
 				}
 				return []any{ids[e.Project], e.Timestamp, e.ReceivedAt, pgtype.UUID{Bytes: e.UUID, Valid: true},
 					eventNames[e.Name], e.DistinctID(), e.Properties, uint64(0)}, nil
@@ -105,7 +122,37 @@ func Load(ctx context.Context, databaseURL, clickHouseURL string, seed uint64, c
 		return nil, fmt.Errorf("vacuum: %w", err)
 	}
 
-	return describe(ctx, conn, g, a, seed, count, logins, ids, keys)
+	d, err := describe(ctx, conn, g, a, seed, count, logins, ids, keys)
+	if err != nil {
+		return nil, err
+	}
+	d.ClickHouseOnly = direct
+	return d, nil
+}
+
+// insertDirectly stores the events that next returns in ClickHouse, in batches of the size
+// that ClickHouse writes at once.
+func insertDirectly(ctx context.Context, columns *clickhouse.Store, ids [projectCount]int64, next func() *Event) error {
+	const batch = 1 << 20
+	load := time.Now().UnixNano() // tokens of an earlier load must not match
+	for i := 0; ; i++ {
+		n, err := columns.Insert(ctx, fmt.Sprintf("load:%d:%d", load, i), func(add func(*postgres.Event) error) error {
+			for range batch {
+				e := next()
+				if e == nil {
+					return nil
+				}
+				if err := add(&postgres.Event{ProjectID: ids[e.Project], Name: eventNames[e.Name], Timestamp: e.Timestamp,
+					ReceivedAt: e.ReceivedAt, UUID: e.UUID, DistinctID: e.DistinctID(), Properties: e.Properties}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil || n < batch {
+			return err
+		}
+	}
 }
 
 // Loaded describes a dataset that both databases already hold, without writing any event.

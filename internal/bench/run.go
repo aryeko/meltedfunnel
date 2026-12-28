@@ -185,6 +185,9 @@ func (r *Runner) Mixed(ctx context.Context, rate int, names []string, clients []
 }
 
 func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func() error) (*Report, error) {
+	if ingests && r.Dataset.ClickHouseOnly {
+		return nil, errors.New("this dataset is in ClickHouse only; to send events, load one without -direct")
+	}
 	started := time.Now().UTC()
 	r.id = started.Format("20060102-150405-") + kind
 	r.dir = filepath.Join(r.ResultsDir, r.id)

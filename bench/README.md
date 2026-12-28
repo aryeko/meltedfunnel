@@ -31,6 +31,9 @@ COMPOSE_FILE=compose.yaml:compose.copies.yaml RATE=12800 make bench RUN=failover
 `LOGINS=1` adds a login for three in ten IDs, so that they belong to another ID's person.
 It works with `KEEP=1` too, and then `waited` says how long applying them took.
 
+`DIRECT=1` lets `queries` load its events into ClickHouse only, for a dataset that is too large
+for Postgres.
+
 `QUERIES` picks what `queries` and `mixed` run, such as `QUERIES=funnel,retention`:
 
 | Name | Query |

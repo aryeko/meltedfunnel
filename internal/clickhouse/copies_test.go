@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -309,5 +310,41 @@ func TestStoresABatchThatWasLost(t *testing.T) {
 	}
 	if n := rows(t, servers[0], "events"); n != 200 {
 		t.Errorf("%d events after storing none that is missing, want 200", n)
+	}
+}
+
+func TestBusyServerIsNotDown(t *testing.T) {
+	url, _ := newCopies(t)
+	m := metrics.New()
+	store, err := clickhouse.Open(url, 1, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// This holds the only connection for longer than a check may take.
+	var seen string
+	if _, err := store.Insert(t.Context(), "slow", func(add func(*postgres.Event) error) error {
+		time.Sleep(4 * time.Second)
+		w := httptest.NewRecorder()
+		m.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+		seen = w.Body.String()
+		return batch(0, 1)(add)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	servers := 0
+	for line := range strings.Lines(seen) {
+		if strings.HasPrefix(line, "mf_clickhouse_ready{") {
+			servers++
+			if !strings.HasSuffix(line, " 1\n") {
+				t.Errorf("a busy server counts as down: %s", line)
+			}
+		}
+	}
+	if servers != 2 {
+		t.Errorf("%d servers have a metric", servers)
 	}
 }

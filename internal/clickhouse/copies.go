@@ -35,11 +35,14 @@ var ErrCopyMissing = errors.New("a ClickHouse server may have events that others
 
 // node is one ClickHouse server.
 type node struct {
-	addr  string
-	conn  driver.Conn
-	busy  atomic.Int32 // queries running now
-	state atomic.Int32
-	empty atomic.Bool // it is up, but tables are missing
+	addr string
+	conn driver.Conn
+	// checks has its own connections. A check that waits for a query to end would take the
+	// server for down. It is nil if there is only one server.
+	checks driver.Conn
+	busy   atomic.Int32 // queries running now
+	state  atomic.Int32
+	empty  atomic.Bool // it is up, but tables are missing
 }
 
 // What the last check found.
@@ -71,7 +74,7 @@ func (s *Store) check(ctx context.Context) {
 		all.Go(func() {
 			state := int32(down)
 			var tables, delay, missing uint64
-			err := n.conn.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)) FROM system.replicas
+			err := n.checks.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)) FROM system.replicas
 				WHERE database = currentDatabase() AND table IN ('events', 'person_links')`).Scan(&tables, &delay, &missing)
 			switch {
 			case err != nil:

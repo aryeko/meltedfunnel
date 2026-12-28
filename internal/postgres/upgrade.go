@@ -144,3 +144,10 @@ func StartLoad(ctx context.Context, tx pgx.Tx, from, to time.Time) error {
 // FinishLoad lists the loaded events for the copy worker. They must have stored_xid 0,
 // because the worker cannot split the events of one transaction.
 func FinishLoad(ctx context.Context, tx pgx.Tx) error { return listOldWeeks(ctx, tx) }
+
+// FinishDirectLoad records events that a load stored in ClickHouse only. Without that, the
+// worker refuses to copy to a ClickHouse that has events it does not know.
+func FinishDirectLoad(ctx context.Context, tx pgx.Tx, events int) error {
+	_, err := tx.Exec(ctx, `UPDATE copy_state SET copied = $1`, events)
+	return err
+}

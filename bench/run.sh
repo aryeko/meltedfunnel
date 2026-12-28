@@ -143,9 +143,11 @@ replace=
 [[ ${REPLACE:-} == 1 ]] && replace=-replace
 logins=
 [[ ${LOGINS:-} == 1 ]] && logins=-logins
+direct=
+[[ ${DIRECT:-} == 1 ]] && direct=-direct
 load() {
   docker compose stop server # it would copy events while they are replaced
-  bench load -events "$EVENTS" -seed "$SEED" $logins $replace
+  bench load -events "$EVENTS" -seed "$SEED" $logins $direct $replace
   replace=-replace
   docker compose up -d server
   bench verify
@@ -164,7 +166,7 @@ empty_caches() {
 # Queries change nothing, so one load is enough. KEEP=1 uses the events that are already
 # there, such as after an upgrade. They must be those of EVENTS and SEED.
 if [[ $run == queries && ${KEEP:-} == 1 ]]; then
-  bench load -events "$EVENTS" -seed "$SEED" $logins -keep
+  bench load -events "$EVENTS" -seed "$SEED" $logins $direct -keep
   bench verify
 elif [[ $run == queries ]]; then
   load
