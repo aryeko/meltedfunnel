@@ -73,6 +73,61 @@ test('dates and filters live in the address until they are kept', async ({ page,
   await removeBoard(request, project, board);
 });
 
+test('dates of one\'s own are checked and stay in the list', async ({ page, request }) => {
+  await page.goto(`/p/${await demo(request)}`);
+  await choose(page, 'Dates', 'Choose dates');
+  const show = page.getByRole('button', { name: 'Show these dates' });
+  await page.getByLabel('First day').fill('2026-11-20');
+  await page.getByLabel('Last day').fill('2026-11-02');
+  await expect(page.getByRole('alert')).toContainText('The first day must come before the last');
+  await expect(show).toBeDisabled();
+  await page.getByLabel('First day').fill('2016-01-01');
+  await expect(page.getByRole('alert')).toContainText('at most ten years');
+  await page.getByLabel('First day').fill('2026-11-02');
+  await page.getByLabel('Last day').fill('2026-11-20');
+  await show.click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Nov 2(, 2026)? to Nov 20/);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Dates/ })).toContainText(/Nov 2(, 2026)? to Nov 20/);
+});
+
+test('lists and menus work from the keyboard', async ({ page, request }) => {
+  const project = await demo(request);
+  const board = await copyBoard(request, project, `Keyboard ${Date.now()}`);
+  await page.goto(`/p/${project}/boards/${board}`);
+  const dates = page.getByRole('button', { name: /^Dates/ });
+  await dates.focus();
+  await page.keyboard.press('ArrowDown'); // opens the list
+  await page.keyboard.type('last 28');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/dates=-28d/);
+  await expect(dates).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press(' ');
+  await expect(page).toHaveURL(/dates=-26w/);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Escape'); // changes nothing
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(page).toHaveURL(/dates=-26w/);
+
+  const boards = page.getByRole('button', { name: 'Boards' });
+  await boards.focus();
+  await page.keyboard.press('ArrowDown');
+  const items = page.getByRole('menu').locator('[role^=menuitem]');
+  await page.keyboard.press('End');
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press('ArrowDown'); // from the last to the first
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toBeHidden();
+  await expect(boards).toBeFocused();
+  await removeBoard(request, project, board);
+});
+
 test('a question goes from Explore to a board and back', async ({ page, request }) => {
   const errors = watch(page);
   const project = await demo(request);
@@ -142,7 +197,7 @@ test('every kind of chart draws', async ({ page, request }) => {
 test('the copied command answers the same question', async ({ page, request, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const project = await demo(request);
-  await page.goto(`/p/${project}/explore?chart=trend&event=signed_up&dates=-12w`);
+  await page.goto(`/p/${project}/explore?chart=trend&event=signed_up&dates=-26w`);
   const title = await page.getByRole('heading', { level: 1 }).filter({ hasText: 'signed_up' }).textContent();
   await page.getByRole('button', { name: 'Copy as API call' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
