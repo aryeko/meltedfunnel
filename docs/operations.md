@@ -1,0 +1,57 @@
+# Running meltedfunnel
+
+## Install and start
+
+```bash
+docker compose up -d --build
+```
+
+The first start makes up a password for the admin and shows it once in `docker compose logs server`.
+Set `ADMIN_PASSWORD` to choose it yourself, or to replace one that you lost, which also ends all
+sessions. It needs at least 8 characters.
+
+`make down` stops everything and keeps the data.
+
+**Before other people can reach it:** all ports are bound to `127.0.0.1`, and the database passwords and
+the first project's keys in [compose.yaml](../compose.yaml) are public. Change them, and put a
+proxy with HTTPS in front of port 8000. There is no backup tool yet, so back up both databases yourself.
+
+## Demo data
+
+`DEMO_DATA=1` adds a project with the last 26 weeks of a small made-up app, once.
+`docker compose logs server` shows its ID, which is 2 on a new install, and its read key is
+`mf_demo_read_key`. Nothing else can be sent to it.
+
+## Storage and limits
+
+Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
+to change that, or to `0` to keep everything in both.
+
+One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
+`QUERY_MEMORY_MB` to change it.
+
+## Upgrading
+
+**From a version before properties were split:** the new server converts the events in
+ClickHouse when it starts, one month at a time. It can be stopped and started again. 100 million
+events took 4 minutes on an Apple M5 Max. Have one and a half times as much free disk as ClickHouse
+uses, because files that it merges meanwhile are only deleted later. Until it is done, queries
+return `503`. New events are accepted and show up afterwards. There is no way back to the older
+version, so make a backup of both databases first.
+
+The upgrade notes for older versions are in the write-ups of [step 4](step-4/README.md#upgrading) and
+[step 5](step-5/README.md#upgrading). Step 4 also says what to do [when copying to ClickHouse
+stops](step-4/README.md#when-copying-stops).
+
+## Watch it
+
+```bash
+docker compose --profile observability up -d --build
+```
+
+Open [the Grafana dashboard](http://localhost:3000/d/meltedfunnel-run). It shows load,
+latency, the activity of both databases and container resources on one time axis. This profile
+mounts the Docker socket, so use it only on your own machine.
+
+For full-size benchmarks, give Docker about 26 GB of memory: Postgres and ClickHouse may
+use 8 GB each.
