@@ -71,6 +71,8 @@ services:
       BATCH_WAIT: ${BATCH_WAIT:-0s}
       # How many queries run at once. The rest wait, so that events still get stored.
       MAX_QUERIES: ${MAX_QUERIES:-4}
+      # How long the answer for a chart is kept and given to whoever asks the same. 0s keeps none.
+      QUERY_CACHE: ${QUERY_CACHE:-1m}
       # The most memory that ClickHouse may use for one query. Four at once then leave room
       # in its 8 GB for storing events. 0 sets no limit.
       QUERY_MEMORY_MB: ${QUERY_MEMORY_MB:-1500}

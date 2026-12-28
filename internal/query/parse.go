@@ -148,45 +148,58 @@ type retention struct {
 	filters  []clickhouse.Filter
 }
 
-// parse returns one of the checked queries.
-func parse(body []byte) (any, error) {
+// parse returns one of the checked queries, and whether its answer must not come from the cache.
+func parse(body []byte) (query any, fresh bool, err error) {
 	var envelope struct {
-		Query jsontext.Value `json:"query"`
+		Query   jsontext.Value `json:"query"`
+		Refresh string         `json:"refresh"`
 	}
 	if err := api.Decode(body, &envelope); err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	switch envelope.Refresh {
+	case "", "blocking":
+	case "force_blocking":
+		fresh = true
+	default:
+		return nil, false, errors.New("refresh must be blocking or force_blocking")
+	}
+	query, err = parseQuery(envelope.Query)
+	return query, fresh, err
+}
+
+func parseQuery(body jsontext.Value) (any, error) {
 	var node struct {
 		Kind string `json:"kind"`
 	}
-	if envelope.Query.Kind() != '{' {
+	if body.Kind() != '{' {
 		return nil, errors.New("query must be an object")
 	}
-	if err := json.Unmarshal(envelope.Query, &node); err != nil {
+	if err := json.Unmarshal(body, &node); err != nil {
 		return nil, api.Describe(err)
 	}
 	switch node.Kind {
 	case "TrendsQuery":
 		var q trendsQuery
-		if err := api.Decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(body, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
 	case "EventsQuery":
 		var q eventsQuery
-		if err := api.Decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(body, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
 	case "FunnelsQuery":
 		var q funnelsQuery
-		if err := api.Decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(body, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
 	case "RetentionQuery":
 		var q retentionQuery
-		if err := api.Decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(body, &q); err != nil {
 			return nil, err
 		}
 		return q.check()

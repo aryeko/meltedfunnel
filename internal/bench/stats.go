@@ -30,6 +30,16 @@ func summarize(samples []time.Duration) Latency {
 	return l
 }
 
+// tooSlow says whether the p99, or the median without one, is over the limit. Fewer samples
+// than asked for means the time ran out, so the answers were too slow.
+func (l Latency) tooSlow(limit time.Duration, samples int) bool {
+	slow := l.P50
+	if l.P99 != nil {
+		slow = *l.P99
+	}
+	return l.Samples < samples || slow > ms(limit)
+}
+
 // percentile returns the smallest sample that at least a share p of them do not
 // exceed.
 func percentile(sorted []time.Duration, p float64) time.Duration {

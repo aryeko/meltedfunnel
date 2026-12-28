@@ -137,7 +137,7 @@ func handler(t *testing.T, store *postgres.Store, columns *clickhouse.Store) htt
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := query.NewHandler(&access.Access{Keys: keys}, store, columns, 1)
+	h := query.NewHandler(&access.Access{Keys: keys}, store, columns, 1, 0)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, h)
 	mux.HandleFunc("GET "+query.EventDefinitionsPath, h.EventDefinitions)
@@ -441,6 +441,7 @@ func TestRejects(t *testing.T) {
 		{"another project", "2", "Bearer key_1", ok, 403, "permission_denied", ""},
 		{"not JSON", "", "", `{`, 400, "invalid_input", "not valid JSON"},
 		{"no query", "", "", `{}`, 400, "invalid_input", "query must be an object"},
+		{"other refresh", "", "", `{"refresh":"async","query":{"kind":"TrendsQuery"}}`, 400, "invalid_input", "refresh"},
 		{"other kind", "", "", `{"query":{"kind":"HogQLQuery"}}`, 400, "invalid_input", "query.kind"},
 		{"unknown field", "", "", trends("2026-10-04", "2026-10-08", views+`,"samplingFactor":0.1`), 400, "invalid_input", "field samplingFactor is not supported"},
 		{"unknown nested field", "", "", trends("2026-10-04", "2026-10-08", `"series":[{"kind":"EventsNode","event":"view","properties":[]}]`), 400, "invalid_input", "field series.0.properties is not supported"},

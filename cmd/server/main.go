@@ -66,6 +66,10 @@ func run() error {
 	if err != nil || queryMemory < 0 {
 		return errors.New("QUERY_MEMORY_MB must be a whole number, or 0 for no limit on each query")
 	}
+	keepAnswers, err := time.ParseDuration(env("QUERY_CACHE", "1m"))
+	if err != nil || keepAnswers < 0 {
+		return errors.New("QUERY_CACHE must be a duration such as 1m, or 0s to keep no answers")
+	}
 	m := metrics.New()
 	store, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"), int32(poolSize), m)
 	if err != nil {
@@ -103,7 +107,7 @@ func run() error {
 	}
 	who := &access.Access{Keys: keys, Login: login}
 	captureHandler := capture.NewHandler(keys, ingest.NewWriter(store, writers, maxBatch, wait, m), m)
-	queryHandler := query.NewHandler(who, store, columns, maxQueries)
+	queryHandler := query.NewHandler(who, store, columns, maxQueries, keepAnswers)
 
 	copying := make(chan struct{})
 	go func() {
