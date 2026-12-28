@@ -17,6 +17,10 @@ import (
 // answer would be wrong.
 var ErrConverting = errors.New("events of an older version are still being converted")
 
+// maxConvertEvents is how many events one INSERT converts. One for a whole month of 34 million
+// events once got stuck until ClickHouse gave up after 5 minutes.
+const maxConvertEvents = 1_000_000
+
 // EventKey tells events apart.
 type EventKey struct {
 	project int64
@@ -87,31 +91,37 @@ func (s *Store) convertMonth(ctx context.Context, month string, skip func(*postg
 	if err := s.conn.Exec(ctx, "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
 		return err
 	}
-	inserted, err := s.insert(ctx, clickhouse.Settings{"insert_deduplicate": 0}, func(add func(*postgres.Event) error) error {
-		rows, err := s.conn.Query(ctx, `SELECT project_id, event, timestamp, received_at, uuid, distinct_id, properties
-			FROM events WHERE _partition_id = $1`, month)
+	rows, err := s.conn.Query(ctx, `SELECT project_id, event, timestamp, received_at, uuid, distinct_id, properties
+		FROM events WHERE _partition_id = $1`, month)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var e postgres.Event
+	var project, inserted uint64
+	for more := true; more; {
+		n, err := s.insert(ctx, clickhouse.Settings{"insert_deduplicate": 0}, func(add func(*postgres.Event) error) error {
+			for range maxConvertEvents {
+				if more = rows.Next(); !more {
+					return rows.Err()
+				}
+				if err := rows.Scan(&project, &e.Name, &e.Timestamp, &e.ReceivedAt, (*uuid.UUID)(&e.UUID), &e.DistinctID, &e.Properties); err != nil {
+					return err
+				}
+				e.ProjectID = int64(project)
+				if skip(&e) {
+					continue
+				}
+				if err := add(&e); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		var e postgres.Event
-		var project uint64
-		for rows.Next() {
-			if err := rows.Scan(&project, &e.Name, &e.Timestamp, &e.ReceivedAt, (*uuid.UUID)(&e.UUID), &e.DistinctID, &e.Properties); err != nil {
-				return err
-			}
-			e.ProjectID = int64(project)
-			if skip(&e) {
-				continue
-			}
-			if err := add(&e); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return err
+		inserted += n
 	}
 	var stored uint64
 	if err := s.conn.QueryRow(ctx, "SELECT count() FROM events_v2 WHERE _partition_id = $1", month).Scan(&stored); err != nil {
