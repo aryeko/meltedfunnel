@@ -50,8 +50,8 @@ steps.
 waited 5 seconds for a copy that no longer came, then the worker waited 5 more before it tried again. After
 the second, the connection broke at once, and charts were 6.0 seconds behind.
 
-**Ingest fails the limit twice, but not because of the copies.** One node without any failure does it too.
-Storing events stalls for a few seconds now and then. The cause is being looked into.
+**The high ingest p99 says nothing about copies.** Six runs with 16 clients gave a p99 from 10 to 468 ms, with
+and without copies or failures. [Why it varies](#why-ingest-stalls-now-and-then) lies below the databases.
 
 ```bash
 export COMPOSE_FILE=compose.yaml:compose.copies.yaml:docs/step-6/limits.yaml BENCH_CPUS=2 EVENTS=10000000 REPEATS=1 RATE=12800
@@ -61,6 +61,28 @@ CLIENTS=16 STAGE=180s REPLACE=1 bench/run.sh mixed # then on empty volumes witho
 
 A server that loses its disk was tested with fewer events in a cloud container: an empty server under the same
 name was filled from the other one while events kept coming, and none was missing.
+
+## Why ingest stalls now and then
+
+The same test on one node, with samples of Postgres and the disk every second. All three have the same load.
+
+| | Ingest p99, 16 clients | Seconds of 180 with a p99 over 100 ms |
+|---|---|---|
+| Postgres with 2.5 GB | 12 ms | 2 |
+| Postgres with 8 GB | 221 ms | 9 |
+| Postgres with 2.5 GB, repeated | 10 ms | 0 |
+
+**A few pauses decide the result.** In 3 minutes, 1% of the requests is less than 2 seconds' worth. In each
+pause that was sampled, one process waited for the log to reach the disk, and the others waited for that
+process.
+
+**In the one pause that could be followed further down, the Mac's disk was busy with something else.**
+Docker's disk finished nothing for 240 ms. A small write outside Docker took 116 ms instead of 0.1. The Mac
+wrote about ten times as much as usual, and most of that did not come from Docker.
+
+Postgres's CPU limit and merges in ClickHouse are not the cause, and more memory did not prevent the pauses.
+Only one of the 12 slow seconds had a checkpoint. **Still open:** whether the other pauses have the same
+source, and why there are more of them while clients query.
 
 ## Do copies make queries faster?
 
@@ -165,7 +187,7 @@ docs/step-6/activity/time.sh docker exec -i meltedfunnel-clickhouse-1 clickhouse
 |---|---|---|
 | Copies stay if a lost server loses and doubles nothing | 0 of 4.6M events | Holds |
 | ... queries work again within 10 s | None failed | Holds |
-| ... ingest p99 stays within 250 ms | 435 ms, but 468 ms without copies too | Missed |
+| ... ingest p99 stays within 250 ms | 435 ms with two failures, 37 ms without, 10 to 468 ms on one node | Not clear |
 | Four funnels at once at 100M pass 1 s | 3 steps: 0.82 s. Longer ones: up to 3.3 s | Only the shortest |
 | Shards stay if they pass where one node fails at 300M | Weekly users and retention still fail | **Dropped** |
 
@@ -182,13 +204,15 @@ Arye chose to skip the predictions for this step.
 ## Raw results
 
 [reports/](reports/) has the `report.json` of every run above, named by start time in UTC. The runs at 10M are
-from commit `3338b3f`, the others from `d1df123`, and the shards and runs with 3,000 MB from `adb2c37`. The
-queries and tables are the same in all of them. The trial of the small table is in the two text files.
+from commit `3338b3f`, the others from `d1df123`, and the shards and runs with 3,000 MB from `adb2c37`, and
+those looking for the pauses from `374409e`. The queries and tables are the same in all of them. The trial of
+the small table is in the two text files.
 
 | Runs | Reports |
 |---|---|
 | 10M, two copies, queries alone | `095608` |
 | 10M, two copies with each server killed once, two copies, one node | `095759`, `100736`, `101524` |
+| 10M, one node, looking for the pauses | `160616`, `161412`, `162303` |
 | 100M, one node, one and four clients | `123236`, `123651` |
 | 100M, bigger node | `124450`, `124813` |
 | 100M, two copies. Other work on the Mac disturbed the first, so it was repeated | `130051`, `142504`, `130530` |
