@@ -1,12 +1,15 @@
 package copier
 
 import (
+	"cmp"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/people"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
 )
@@ -75,6 +78,44 @@ func TestLinksPeople(t *testing.T) {
 	d.expectPeople(t, 8)
 	stop = d.start(t)
 	d.insert(t, []*postgres.Event{login(1, "gil", "", 40)})
+	d.waitUntilCopied(t)
+	d.expectPeople(t, 4)
+	stop()
+
+	// ClickHouse lost only the newest link.
+	source, err := d.from.OpenCopySource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type link struct {
+		people.Link
+		version int64
+	}
+	var all []link
+	if err := source.ReadLinks(t.Context(), 0, func(l people.Link, version int64) error {
+		all = append(all, link{l, version})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source.Close(t.Context())
+	slices.SortFunc(all, func(a, b link) int { return cmp.Compare(a.version, b.version) })
+	if err := d.to.DeleteLinks(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.to.InsertLinks(t.Context(), func(add func(people.Link, int64) error) error {
+		for _, l := range all[:len(all)-1] {
+			if err := add(l.Link, l.version); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.expectPeople(t, 5)
+	stop = d.start(t)
+	d.insert(t, []*postgres.Event{login(1, "gil", "", 41)})
 	d.waitUntilCopied(t)
 	d.expectPeople(t, 4)
 	stop()

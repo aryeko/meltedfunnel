@@ -99,12 +99,13 @@ func TestEarlyEventsMoveToTheirWeek(t *testing.T) {
 	}
 	defer db.Close(context.WithoutCancel(ctx))
 
-	early := event(1, "2100-01-06T00:00:00Z") // a Wednesday
+	first := event(0, "2100-01-04T00:00:00Z") // a Monday, at the first moment of the week
+	early := event(1, "2100-01-06T00:00:00Z") // the Wednesday after it
 	later := event(2, "2100-01-11T00:00:00Z") // the next Monday
-	if err := store.InsertBatch(ctx, []*postgres.Event{early, later}); err != nil {
+	if err := store.InsertBatch(ctx, []*postgres.Event{first, early, later}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := readPartitions(t, db), []string{"01 events_default", "02 events_default"}; !slices.Equal(got, want) {
+	if got, want := readPartitions(t, db), []string{"00 events_default", "01 events_default", "02 events_default"}; !slices.Equal(got, want) {
 		t.Errorf("before: got %v, want %v", got, want)
 	}
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -113,10 +114,10 @@ func TestEarlyEventsMoveToTheirWeek(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.InsertBatch(ctx, []*postgres.Event{early, later}); err != nil {
+	if err := store.InsertBatch(ctx, []*postgres.Event{first, early, later}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := readPartitions(t, db), []string{"01 events_2100_01_04", "02 events_default"}; !slices.Equal(got, want) {
+	if got, want := readPartitions(t, db), []string{"00 events_2100_01_04", "01 events_2100_01_04", "02 events_default"}; !slices.Equal(got, want) {
 		t.Errorf("after: got %v, want %v", got, want)
 	}
 }

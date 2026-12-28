@@ -59,8 +59,9 @@ func TestApply(t *testing.T) {
 		// A login with an ID that joined someone else is a login of that person.
 		"through a joined ID": {[]step{{"ann", "a1", Merged}, {"a1", "a2", Merged}}, "a1>ann a2>ann ann>ann*"},
 		"placeholders": {[]step{{"ann", "null", RefusedID}, {"ann", "Guest", RefusedID}, {"undefined", "a1", RefusedID},
-			{"ann", `"none"`, RefusedID}, {"ann", " ", RefusedID}, {"ann", strings.Repeat("x", 201), RefusedID}}, ""},
-		"itself": {[]step{{"ann", "ann", Unchanged}}, ""},
+			{"ann", `"none"`, RefusedID}, {"ann", "'none'", RefusedID}, {"ann", " ", RefusedID}, {"ann", strings.Repeat("x", 201), RefusedID}}, ""},
+		"a quote on one side is part of the ID": {[]step{{"ann", `"none`, Merged}}, `"none>ann ann>ann*`},
+		"itself":                                {[]step{{"ann", "ann", Unchanged}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// All at once, and with everything stored and read again after each login.

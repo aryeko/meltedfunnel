@@ -118,6 +118,10 @@ func TestProjectsAndKeys(t *testing.T) {
 	if list := fmt.Sprint(s.ask(t, "GET", "/api/projects/3/keys/", "", http.StatusOK)); !strings.Contains(list, "count:2") || strings.Contains(list, value) {
 		t.Errorf("keys %s", list)
 	}
+	write := s.ask(t, "POST", "/api/projects/3/keys/", `{"kind":"write","name":"App"}`, http.StatusCreated)
+	if id, ok := s.keys.Project(postgres.WriteKey, write["value"].(string)); !ok || id != 3 {
+		t.Errorf("the second write key does not work: %v", write)
+	}
 	path := fmt.Sprintf("keys/%v/", key["id"])
 	s.ask(t, "DELETE", "/api/projects/1/"+path, "", http.StatusNotFound) // another project
 	s.ask(t, "DELETE", "/api/projects/3/"+path, "", http.StatusNoContent)
@@ -140,6 +144,26 @@ func TestRevokingAgainEndsTheKey(t *testing.T) {
 	s.ask(t, "DELETE", fmt.Sprintf("/api/projects/1/keys/%v/", key["id"]), "", http.StatusNotFound)
 	if _, ok := s.keys.Project(postgres.ReadKey, key["value"].(string)); ok {
 		t.Error("the revoked key still works")
+	}
+}
+
+func TestBoardsHoldAtMost50Charts(t *testing.T) {
+	s := setup(t)
+	const trend = `{"kind":"TrendsQuery","series":[{"kind":"EventsNode","event":"view","math":"total"}]}`
+	board := func(charts, status int) map[string]any {
+		t.Helper()
+		tiles := strings.Repeat(`,{"insight":{"name":"Views","query":`+trend+`}}`, charts)[1:]
+		return s.ask(t, "POST", "/api/projects/1/dashboards/", `{"name":"Full","filters":{"date_from":"-28d"},"tiles":[`+tiles+`]}`, status)
+	}
+	board(51, http.StatusBadRequest)
+	board(50, http.StatusCreated)
+	chart := fmt.Sprintf(`{"name":"One more","query":%s,"dashboards":[%v]}`, trend, board(49, http.StatusCreated)["id"])
+	s.ask(t, "POST", "/api/projects/1/insights/", chart, http.StatusCreated)
+	s.ask(t, "POST", "/api/projects/1/insights/", chart, http.StatusBadRequest)
+
+	boards := s.ask(t, "GET", "/api/projects/1/dashboards/", "", http.StatusOK)["results"].([]any)
+	if len(boards) != 2 { // the refused one was not stored
+		t.Errorf("%d boards, want 2", len(boards))
 	}
 }
 

@@ -41,6 +41,7 @@ export function Select({ options, value, onChange, label, hideLabel, placeholder
 
   const show = () => {
     setQuery('');
+    typed.current.text = '';
     setActive(Math.max(0, options.findIndex((o) => o.value === value)));
     setOpen(true);
   };
@@ -67,12 +68,13 @@ export function Select({ options, value, onChange, label, hideLabel, placeholder
     const last = shown.length - 1;
     const go: Record<string, number> = { ArrowDown: Math.min(last, active + 1), ArrowUp: Math.max(0, active - 1), PageDown: Math.min(last, active + 8), PageUp: Math.max(0, active - 8) };
     if (!search) Object.assign(go, { Home: 0, End: last });
-    if (e.key in go) setActive(go[e.key]);
-    else if (e.key === 'Enter' || (e.key === ' ' && !search)) pick(shown[active]);
+    const typing = typed.current.text !== '' && e.timeStamp - typed.current.at < 700; // then a space is part of the text
+    if (e.key in go) { typed.current.text = ''; setActive(go[e.key]); }
+    else if (e.key === 'Enter' || (e.key === ' ' && !search && !typing)) pick(shown[active]);
     else if (e.key === 'Escape') { e.stopPropagation(); hide(); }
     else if (!search && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const t = typed.current;
-      t.text = e.timeStamp - t.at < 700 ? t.text + e.key : e.key;
+      t.text = typing ? t.text + e.key : e.key;
       t.at = e.timeStamp;
       const hit = options.findIndex((o) => o.label.toLowerCase().startsWith(t.text.toLowerCase()));
       if (hit >= 0) setActive(hit);
