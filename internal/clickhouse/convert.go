@@ -69,8 +69,9 @@ func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) er
 		return err
 	}
 	// By default, files that were dropped or merged stay for another 8 minutes, in case the
-	// disk does not have the merged ones yet. That took twice the size of all events. So have
-	// merged files on disk at once while this runs, and delete the ones they replace.
+	// disk does not have the merged ones yet. That took more than twice the size of all events.
+	// So have merged files on disk at once while this runs. The ones they replace are then
+	// deleted with ClickHouse's next cleanup.
 	for _, sql := range []string{
 		"ALTER TABLE events MODIFY SETTING old_parts_lifetime = 0",
 		"ALTER TABLE events_v2 MODIFY SETTING min_rows_to_fsync_after_merge = 1, old_parts_lifetime = 0",
