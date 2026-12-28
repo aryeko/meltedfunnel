@@ -177,11 +177,11 @@ Everything fits Docker’s 18 CPUs and 26 GB only if Postgres, the server and th
 | Container | CPUs | Memory |
 | --- | --- | --- |
 | ClickHouse, all nodes | 8 | 16 GB |
-| Postgres | 2 | 3 GB |
+| Postgres | 2 | 2.5 GB |
 | Go server | 3 | 1.5 GB |
-| Load client | 2 | 2 GB |
+| Load client | 2 | 1.75 GB |
 | Monitoring | 2 | 2 GB |
-| Three Keepers | 1 | 0.75 GB |
+| Three Keepers | 1 | 1.5 GB |
 | **Total** | **18** | **25.25 GB** |
 
 - **300M events** take about 23 GB per copy, calculated from step 4’s 7.6 GB for 100M. In Postgres they would need about 120 GB, so this load skips Postgres. The generator still works out the known answers.

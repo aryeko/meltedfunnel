@@ -12,7 +12,7 @@ x-keeper: &keeper
     timeout: 3s
     retries: 60
   cpus: 0.33
-  mem_limit: 256m
+  mem_limit: 512m # with 256m it refuses requests now and then, even with little data
 
 services:
   clickhouse:
@@ -49,15 +49,15 @@ services:
   keeper-1:
     <<: *keeper
     environment: { KEEPER_ID: 1 }
-    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-1-data:/var/lib/clickhouse"]
+    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-1-data:/var/lib/clickhouse-keeper"]
   keeper-2:
     <<: *keeper
     environment: { KEEPER_ID: 2 }
-    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-2-data:/var/lib/clickhouse"]
+    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-2-data:/var/lib/clickhouse-keeper"]
   keeper-3:
     <<: *keeper
     environment: { KEEPER_ID: 3 }
-    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-3-data:/var/lib/clickhouse"]
+    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-3-data:/var/lib/clickhouse-keeper"]
 
 volumes:
   clickhouse-2-data:
