@@ -40,7 +40,8 @@ runs it, so a chart that cannot run cannot be saved. The dates belong to the boa
 open a board together, each question runs once and all of them get its answer. It goes on when the
 person who asked first leaves, and stops when nobody waits any more. Errors are not kept, and
 neither are lists of events, because those show whether something just arrived. Each chart says from
-when its answer is, and can be refreshed. This assumes one server too.
+when its answer is, and can be refreshed. This assumes one server too. It exists because a board
+missed its limit at 100M events; see the [measurements](README.md).
 
 **Properties are split into names and values** in ClickHouse, so that a filter does not have to
 parse the JSON text of every event. The table `events_v2` holds them as a map from a name to the

@@ -319,3 +319,4 @@ cd web && npm ci && npm run dev
 - Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md),
   [3](docs/step-3/design.md) and [4](docs/step-4/design.md). Step 0 has none of its own.
 - [Dashboard design](docs/dashboard/design.md): the screens for users, and what they need from the API.
+- [Dashboard under load](docs/dashboard/README.md): how long a board of six charts takes, and what a cache does.
