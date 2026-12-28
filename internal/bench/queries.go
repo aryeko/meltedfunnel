@@ -64,7 +64,12 @@ type QueryResult struct {
 	Cache   string   `json:"cache"` // cold or warm
 	Clients int      `json:"clients"`
 	Latency Latency  `json:"latency"`
-	Errors  []string `json:"errors"` // failures and wrong answers
+	Errors  []string `json:"errors"` // failures and wrong answers, at most 10
+	// ErrorCount is how many there were, and FirstError and LastError when the first and
+	// last one ended, in seconds after the stage began.
+	ErrorCount int     `json:"error_count,omitzero"`
+	FirstError float64 `json:"first_error_seconds,omitzero"`
+	LastError  float64 `json:"last_error_seconds,omitzero"`
 	// Failed says the query broke the failure rule. It applies to a warm cache.
 	Failed bool `json:"failed"`
 }
@@ -94,7 +99,8 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 	var mu sync.Mutex
 	latencies := make([][]time.Duration, len(names))
 	results := make([]QueryResult, len(names))
-	deadline := time.Now().Add(length)
+	started := time.Now()
+	deadline := started.Add(length)
 	var wg sync.WaitGroup
 	for client := range clients {
 		wg.Go(func() {
@@ -111,8 +117,16 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 				r.telemetry.latency.WithLabelValues(names[i]).Observe(latency.Seconds())
 				mu.Lock()
 				latencies[i] = append(latencies[i], latency)
-				if err != nil && len(results[i].Errors) < 10 {
-					results[i].Errors = append(results[i].Errors, err.Error())
+				if err != nil {
+					at := time.Since(started).Seconds()
+					if results[i].ErrorCount == 0 {
+						results[i].FirstError = at
+					}
+					results[i].LastError = at
+					results[i].ErrorCount++
+					if len(results[i].Errors) < 10 {
+						results[i].Errors = append(results[i].Errors, err.Error())
+					}
 				}
 				mu.Unlock()
 			}

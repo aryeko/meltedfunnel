@@ -191,8 +191,36 @@ who share a computer stay two people.
 Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
 to change that, or to `0` to keep everything in both.
 
+To keep a second copy of all events in ClickHouse, see
+[Two ClickHouse servers](#two-clickhouse-servers).
+
 One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
 `QUERY_MEMORY_MB` to change it.
+
+## Two ClickHouse servers
+
+With one ClickHouse server, losing its disk loses every event older than Postgres keeps. A second
+server holds a copy of all events and answers queries too:
+
+```bash
+docker compose -f compose.yaml -f compose.copies.yaml up -d --build
+```
+
+This also starts three small Keepers, which record what each server has. An install that has one
+server is converted when the server starts, and its events are then copied to the second one.
+**Back up first**: there is no automatic way back to one server.
+
+- **One server stops:** queries go to the other one, and new events are still copied. When it
+  returns, it fetches what it missed before it answers queries again.
+- **One server loses its disk:** start it empty under the same name. It is filled from the other one.
+- **Both, or two Keepers, stop:** events are still accepted and wait in Postgres.
+- **A server dies with a batch that the other one had not fetched yet:** charts stop updating until
+  the server is back or replaced. The events are still in Postgres, and are copied from there.
+- **Postgres is still a single server.** While it is down, no new events are accepted.
+
+On one machine this protects against a lost container or volume, not a lost machine. For that,
+run the servers and Keepers on different machines, and list all ClickHouse servers in
+`CLICKHOUSE_URL`, separated by commas.
 
 ## Watch it
 

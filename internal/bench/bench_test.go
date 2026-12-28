@@ -193,8 +193,13 @@ func TestAnswersMatchTheServer(t *testing.T) {
 
 	// One missing event must be noticed, by the comparison and in the answers.
 	db := clickhousetest.Connect(t, clickHouseURL)
-	if err := db.Exec(ctx, `DELETE FROM events WHERE uuid = (SELECT min(uuid) FROM events
-		WHERE project_id = $1 AND event = 'page_viewed')`, dataset.Checks[0].Project); err != nil {
+	var uuid string
+	if err := db.QueryRow(ctx, `SELECT toString(min(uuid)) FROM events
+		WHERE project_id = $1 AND event = 'page_viewed'`, dataset.Checks[0].Project).Scan(&uuid); err != nil {
+		t.Fatal(err)
+	}
+	// Copied tables refuse a DELETE with a subquery.
+	if err := db.Exec(ctx, `DELETE FROM events WHERE uuid = toUUID($1)`, uuid); err != nil {
 		t.Fatal(err)
 	}
 	if err := bench.CompareDatabases(ctx, url, clickHouseURL); err == nil {

@@ -21,11 +21,12 @@ scrape_configs:
   - job_name: clickhouse
     scrape_interval: 1s
     scrape_timeout: 1s
-    static_configs: [{ targets: ["clickhouse:9363"] }]
+    # The second one is up only with compose.copies.yaml.
+    static_configs: [{ targets: ["clickhouse:9363", "clickhouse-2:9363"] }]
     # It has over a thousand metrics. Keep those that the dashboard shows.
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: ClickHouseMetrics_(PartsActive|Merge|Query)|ClickHouseProfileEvents_(SelectedRows|SelectedBytes|InsertedRows|MergedRows)
+        regex: ClickHouseMetrics_(PartsActive|Merge|Query)|ClickHouseProfileEvents_(SelectedRows|SelectedBytes|InsertedRows|MergedRows)|ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay
         action: keep
   - job_name: containers
     static_configs: [{ targets: ["collector:9466"] }]

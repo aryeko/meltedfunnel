@@ -44,6 +44,19 @@ func CompareDatabases(ctx context.Context, databaseURL, clickHouseURL string) er
 	if err != nil {
 		return err
 	}
+	servers, err := clickhouse.Servers(clickHouseURL)
+	if err != nil {
+		return err
+	}
+	for _, server := range servers {
+		if err := compareServer(ctx, want, server); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func compareServer(ctx context.Context, want []postgres.WeekCount, clickHouseURL string) error {
 	columns, err := clickhouse.Open(clickHouseURL, 1, metrics.New())
 	if err != nil {
 		return err

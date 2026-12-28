@@ -1,0 +1,4 @@
+# The control: one ClickHouse server with the hardware of two.
+#   COMPOSE_FILE=compose.yaml:docs/step-6/limits.yaml:docs/step-6/bigger-node.yaml bench/run.sh ...
+services:
+  clickhouse: { cpus: 8, mem_limit: 16g }

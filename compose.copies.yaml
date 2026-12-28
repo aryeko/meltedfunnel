@@ -1,0 +1,66 @@
+# Adds a second ClickHouse server with a copy of all events, so that losing one loses nothing:
+#   docker compose -f compose.yaml -f compose.copies.yaml up -d --build
+#
+# On one machine this only shows how it works. To survive the loss of a machine, the servers
+# and Keepers have to run on different ones.
+
+x-keeper: &keeper
+  image: clickhouse/clickhouse-keeper:26.8.77.10
+  healthcheck:
+    test: ["CMD-SHELL", "clickhouse-keeper-client -h 127.0.0.1 -p 9181 -q ruok | grep -q imok"]
+    interval: 1s
+    timeout: 3s
+    retries: 60
+  cpus: 0.33
+  mem_limit: 256m
+
+services:
+  clickhouse:
+    environment: { COPY_NAME: clickhouse }
+    volumes:
+      - ./clickhouse-copies.xml:/etc/clickhouse-server/config.d/copies.xml:ro
+    depends_on: &keepers
+      keeper-1: { condition: service_healthy }
+      keeper-2: { condition: service_healthy }
+      keeper-3: { condition: service_healthy }
+
+  clickhouse-2:
+    extends: { file: compose.yaml, service: clickhouse }
+    environment: { COPY_NAME: clickhouse-2 }
+    ports: !override ["127.0.0.1:9002:9000"]
+    volumes: !override
+      - clickhouse-2-data:/var/lib/clickhouse
+      - ./clickhouse.xml:/etc/clickhouse-server/config.d/meltedfunnel.xml:ro
+      - ./clickhouse-copies.xml:/etc/clickhouse-server/config.d/copies.xml:ro
+    depends_on: *keepers
+
+  server:
+    environment:
+      CLICKHOUSE_URL: clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000,clickhouse-2:9000/meltedfunnel
+    depends_on:
+      clickhouse-2: { condition: service_started }
+
+  bench:
+    environment:
+      CLICKHOUSE_URL: clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000,clickhouse-2:9000/meltedfunnel
+    depends_on:
+      clickhouse-2: { condition: service_healthy }
+
+  keeper-1:
+    <<: *keeper
+    environment: { KEEPER_ID: 1 }
+    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-1-data:/var/lib/clickhouse"]
+  keeper-2:
+    <<: *keeper
+    environment: { KEEPER_ID: 2 }
+    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-2-data:/var/lib/clickhouse"]
+  keeper-3:
+    <<: *keeper
+    environment: { KEEPER_ID: 3 }
+    volumes: ["./keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro", "keeper-3-data:/var/lib/clickhouse"]
+
+volumes:
+  clickhouse-2-data:
+  keeper-1-data:
+  keeper-2-data:
+  keeper-3-data:

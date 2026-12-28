@@ -148,7 +148,7 @@ func scanBucket(rows driver.Rows) (b postgres.Bucket, err error) {
 // ask runs a query and reads every row, timing it.
 func ask[T any](ctx context.Context, s *Store, name string, scan func(driver.Rows) (T, error), q Query) ([]T, error) {
 	defer s.metrics.ObserveQuery(name, metrics.StageExecute, time.Now())
-	rows, err := collect(s.limited(ctx), s.conn, scan, q.SQL, q.Args...)
+	rows, err := collectOn(s.limited(ctx), s, scan, q.SQL, q.Args...)
 	if e, ok := errors.AsType[*clickhouse.Exception](err); ok && e.Code == codeMemoryLimit {
 		err = fmt.Errorf("%w: %w", ErrTooMuchMemory, err)
 	}

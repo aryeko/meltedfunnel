@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one benchmark REPEATS times, each from freshly loaded data.
-# Usage: bench/run.sh ingest | batch | queries | mixed | outage
+# Usage: bench/run.sh ingest | batch | queries | mixed | outage | failover
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +21,7 @@ CLIENTS=${CLIENTS:-}
 
 case $run in
   ingest | batch | queries) ;;
-  mixed | outage) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
+  mixed | outage | failover) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
   *) sed -n '2,3p' "$0" >&2; exit 2 ;;
 esac
 
@@ -153,10 +153,11 @@ load() {
 
 # Restarting the databases empties their own caches. The second command empties the
 # operating system's, for all of Docker.
+databases="postgres $(docker compose config --services | grep '^clickhouse' | xargs)"
 empty_caches() {
-  docker compose stop server postgres clickhouse
+  docker compose stop server $databases
   docker run --rm --privileged alpine:3.23 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
-  docker compose up -d --wait postgres clickhouse
+  docker compose up -d --wait $databases
   docker compose up -d server
 }
 
@@ -198,6 +199,17 @@ for ((i = 1; i <= REPEATS; i++)); do
       # ClickHouse is killed after a minute, and started again a minute later.
       (sleep 60; docker compose kill clickhouse; sleep 60; docker compose up -d clickhouse) &
       measure ingest -connections "$CONNECTIONS" -batch 1 -start "$RATE" -max "$RATE" -stage 180s
+      wait
+      ;;
+    failover)
+      load
+      # Needs compose.copies.yaml. The first 180 s have no queries. Then clients query while
+      # one ClickHouse server is killed for half a minute, and later the other one.
+      (
+        sleep 215; docker compose kill clickhouse-2; sleep 30; docker compose up -d clickhouse-2
+        sleep 45; docker compose kill clickhouse; sleep 30; docker compose up -d clickhouse
+      ) &
+      measure mixed -connections "$CONNECTIONS" -rate "$RATE" -query "$QUERIES" -clients "${CLIENTS:-16}" -stage 180s
       wait
       ;;
   esac

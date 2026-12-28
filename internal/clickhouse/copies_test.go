@@ -1,0 +1,313 @@
+package clickhouse_test
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
+	"github.com/aryeko/meltedfunnel/internal/metrics"
+	"github.com/aryeko/meltedfunnel/internal/people"
+	"github.com/aryeko/meltedfunnel/internal/postgres"
+)
+
+// newCopies returns the URL of a new database on two servers, and a connection to each. The
+// test is skipped if TEST_CLICKHOUSE_URL has only one address.
+func newCopies(t *testing.T) (string, []driver.Conn) {
+	t.Helper()
+	base := clickhousetest.NewDatabase(t)
+	servers := serversOf(t, base)
+	if len(servers) != 2 {
+		t.Skip("TEST_CLICKHOUSE_URL does not have two addresses; run make test-copies")
+	}
+	return base, []driver.Conn{clickhousetest.Connect(t, servers[0]), clickhousetest.Connect(t, servers[1])}
+}
+
+func serversOf(t *testing.T, url string) []string {
+	t.Helper()
+	servers, err := clickhouse.Servers(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return servers
+}
+
+func openStore(t *testing.T, url string) *clickhouse.Store {
+	t.Helper()
+	store, err := clickhouse.Open(url, 4, metrics.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	return store
+}
+
+var at = time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+
+// batch gives n events, numbered from first.
+func batch(first, n int) func(func(*postgres.Event) error) error {
+	return func(add func(*postgres.Event) error) error {
+		for i := first; i < first+n; i++ {
+			e := &postgres.Event{ProjectID: 1, Name: "view", DistinctID: "ann", Timestamp: at, ReceivedAt: at, Properties: []byte("{}")}
+			binary.BigEndian.PutUint64(e.UUID[8:], uint64(i))
+			if err := add(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func insert(t *testing.T, store *clickhouse.Store, token string, first, n int) {
+	t.Helper()
+	if _, err := store.Insert(t.Context(), token, batch(first, n)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exec(t *testing.T, conn driver.Conn, sql string) {
+	t.Helper()
+	if err := conn.Exec(t.Context(), sql); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func rows(t *testing.T, conn driver.Conn, table string) (n uint64) {
+	t.Helper()
+	if err := conn.QueryRow(t.Context(), "SELECT count() FROM "+table).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// eventually waits until a server has n rows, which it may still be fetching.
+func eventually(t *testing.T, conn driver.Conn, table string, n uint64) {
+	t.Helper()
+	for range 200 {
+		if rows(t, conn, table) == n {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%d rows in %s, want %d", rows(t, conn, table), table, n)
+}
+
+func TestInsertsReachEveryCopy(t *testing.T) {
+	url, servers := newCopies(t)
+	store := openStore(t, url)
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time, it is a repeated batch
+		insert(t, store, "a:1", 0, 100)
+		if err := store.InsertLinks(t.Context(), func(add func(people.Link, int64) error) error {
+			return add(people.Link{ProjectID: 1, DistinctID: "anon", Person: "ann"}, 1)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for i, server := range servers { // without waiting
+			if n := rows(t, server, "events"); n != 100 {
+				t.Errorf("server %d has %d events, want 100", i, n)
+			}
+			if n := rows(t, server, "person_links FINAL"); n != 1 {
+				t.Errorf("server %d has %d links, want 1", i, n)
+			}
+		}
+	}
+}
+
+// A database from before there were copies keeps its events, and the second server gets them.
+func TestCopiesASingleServer(t *testing.T) {
+	url, servers := newCopies(t)
+	for name, second := range map[string]bool{"first server": false, "second server": true} {
+		t.Run(name, func(t *testing.T) {
+			for _, server := range servers {
+				exec(t, server, "DROP TABLE IF EXISTS events SYNC")
+				exec(t, server, "DROP TABLE IF EXISTS person_links SYNC")
+			}
+			old := 0
+			if second {
+				old = 1
+			}
+			single := openStore(t, serversOf(t, url)[old])
+			if err := single.CreateTables(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			insert(t, single, "a:1", 0, 100)
+			if second { // as if the upgrade was cut off at its worst moment
+				exec(t, servers[old], "DETACH TABLE events SYNC")
+			}
+			store := openStore(t, url)
+			for range 2 {
+				if err := store.CreateTables(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			eventually(t, servers[1-old], "events", 100)
+			insert(t, store, "a:2", 100, 50)
+			for _, server := range servers {
+				eventually(t, server, "events", 150)
+			}
+		})
+	}
+}
+
+// proxy passes connections on to a server until it is told to stop.
+type proxy struct {
+	listener net.Listener
+	mu       sync.Mutex
+	down     bool
+	conns    []net.Conn
+}
+
+func newProxy(t *testing.T, to string) *proxy {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &proxy{listener: listener}
+	t.Cleanup(func() { listener.Close(); p.set(true) })
+	go func() {
+		for {
+			in, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", to)
+			p.mu.Lock()
+			if err != nil || p.down {
+				in.Close()
+				if err == nil {
+					out.Close()
+				}
+				p.mu.Unlock()
+				continue
+			}
+			p.conns = append(p.conns, in, out)
+			p.mu.Unlock()
+			go func() { io.Copy(out, in); out.Close() }()
+			go func() { io.Copy(in, out); in.Close() }()
+		}
+	}()
+	return p
+}
+
+func (p *proxy) set(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.down = down
+	if down {
+		for _, c := range p.conns {
+			c.Close()
+		}
+		p.conns = nil
+	}
+}
+
+func TestSurvivesLosingEitherServer(t *testing.T) {
+	base, servers := newCopies(t)
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxies []*proxy
+	var addrs []string
+	for host := range strings.SplitSeq(u.Host, ",") {
+		p := newProxy(t, host)
+		proxies, addrs = append(proxies, p), append(addrs, p.listener.Addr().String())
+	}
+	u.Host = strings.Join(addrs, ",")
+	store := openStore(t, u.String())
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	insert(t, store, "a:0", 0, 10)
+	want := uint64(10)
+	count := func() {
+		t.Helper()
+		for range 8 { // more than there are servers, so it does not depend on which is asked
+			if n, err := store.Count(t.Context()); err != nil || n != want {
+				t.Fatalf("%d events, %v, want %d", n, err, want)
+			}
+		}
+	}
+	for i, p := range proxies {
+		count()
+		p.set(true)
+		count()
+		insert(t, store, "a:"+string(rune('1'+i)), int(want), 10)
+		want += 10
+		count()
+		p.set(false)
+		// The next one goes down only when this one is used again.
+		eventually(t, servers[i], "events", want)
+		time.Sleep(2500 * time.Millisecond)
+	}
+	for _, p := range proxies {
+		p.set(true)
+	}
+	if _, err := store.Count(t.Context()); err == nil {
+		t.Error("counted events without any server")
+	}
+	if _, err := store.Insert(t.Context(), "a:9", batch(0, 1)); err == nil {
+		t.Error("stored an event without any server")
+	}
+}
+
+// A server is lost with a batch that no other has, and replaced by an empty one.
+func TestStoresABatchThatWasLost(t *testing.T) {
+	url, servers := newCopies(t)
+	store := openStore(t, url)
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	insert(t, store, "a:1", 0, 100)
+	exec(t, servers[1], "SYSTEM STOP FETCHES events")
+	alone := openStore(t, serversOf(t, url)[0])
+	insert(t, alone, "a:2", 100, 100)
+	if err := store.InsertMissing(t.Context(), "a:2", batch(100, 100)); !errors.Is(err, clickhouse.ErrCopyMissing) {
+		t.Fatalf("got %v while the batch can still arrive", err)
+	}
+	exec(t, servers[0], "DROP TABLE events SYNC")
+	exec(t, servers[1], "SYSTEM START FETCHES events")
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, servers[0], "events", 100)
+	insert(t, store, "a:2", 100, 100)
+	if n := rows(t, servers[1], "events"); n != 100 {
+		t.Fatalf("%d events, so ClickHouse did not skip the batch and this tests nothing", n)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for {
+		err := store.InsertMissing(ctx, "a:2", batch(100, 100))
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, clickhouse.ErrCopyMissing) || ctx.Err() != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for _, server := range servers {
+		eventually(t, server, "events", 200)
+	}
+	if err := store.InsertMissing(t.Context(), "a:2", batch(100, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if n := rows(t, servers[0], "events"); n != 200 {
+		t.Errorf("%d events after storing none that is missing, want 200", n)
+	}
+}

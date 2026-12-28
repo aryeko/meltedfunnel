@@ -1,0 +1,325 @@
+package clickhouse
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+)
+
+// With more than one address, each server holds a copy of everything. ClickHouse copies the
+// tables between them, and ClickHouse Keeper knows which copy has what. The servers need the
+// settings in clickhouse-copies.xml.
+
+const (
+	checkEvery   = time.Second
+	checkTimeout = 2 * time.Second
+	// A copy that is further behind than this gets no queries while a better one is up.
+	maxDelay = 5 * time.Second
+	// How long an insert waits for the other copies. One that has just stopped is noticed
+	// within this time, and the next attempt no longer waits for it.
+	copyTimeout = 5 * time.Second
+)
+
+// ErrCopyMissing means that a batch may be on one server only, and can still reach the others.
+var ErrCopyMissing = errors.New("a ClickHouse server may have events that others do not have yet")
+
+// node is one ClickHouse server.
+type node struct {
+	addr  string
+	conn  driver.Conn
+	busy  atomic.Int32 // queries running now
+	state atomic.Int32
+	empty atomic.Bool // it is up, but tables are missing
+}
+
+// What the last check found.
+const (
+	unknown = iota // not checked yet
+	ready          // has all tables, and is up to date
+	behind         // is still fetching events from another copy
+	down
+)
+
+// watch checks every server until ctx ends.
+func (s *Store) watch(ctx context.Context) {
+	for ctx.Err() == nil {
+		started := time.Now()
+		s.check(ctx)
+		select {
+		case <-ctx.Done():
+		case <-time.After(checkEvery - time.Since(started)):
+		}
+	}
+}
+
+func (s *Store) check(ctx context.Context) {
+	outer := ctx
+	ctx, cancel := context.WithTimeout(outer, checkTimeout)
+	defer cancel()
+	var all sync.WaitGroup
+	for _, n := range s.nodes {
+		all.Go(func() {
+			state := int32(down)
+			var tables, delay, missing uint64
+			err := n.conn.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)) FROM system.replicas
+				WHERE database = currentDatabase() AND table IN ('events', 'person_links')`).Scan(&tables, &delay, &missing)
+			switch {
+			case err != nil:
+			// The delay counts from when a part was written. One that was merged just now looks
+			// new even if its events are old, so a server that was not ready has to fetch all.
+			case tables == 2 && time.Duration(delay)*time.Second <= maxDelay && (missing == 0 || n.state.Load() == ready):
+				state = ready
+			default:
+				state = behind
+			}
+			if outer.Err() != nil {
+				return
+			}
+			n.empty.Store(err == nil && tables < 2)
+			n.become(state, err)
+			s.metrics.SetCopy(n.addr, state == ready)
+		})
+	}
+	all.Wait()
+}
+
+func (n *node) become(state int32, err error) {
+	if old := n.state.Swap(state); old == state || old == unknown && state != down {
+		return
+	}
+	switch state {
+	case ready:
+		slog.Info("ClickHouse server is ready", "server", n.addr)
+	case behind:
+		slog.Warn("ClickHouse server does not have all events yet", "server", n.addr)
+	case down:
+		slog.Warn("ClickHouse server is down", "server", n.addr, "error", err)
+	}
+}
+
+// inOrder returns the servers, the best one for a query first: one that is up to date, with
+// the fewest queries. Servers that seem down come last, because the check may be old.
+func (s *Store) inOrder() []*node {
+	type choice struct {
+		n           *node
+		state, busy int32
+	}
+	choices := make([]choice, len(s.nodes))
+	for i, n := range s.nodes {
+		choices[i] = choice{n, n.state.Load(), n.busy.Load()}
+	}
+	slices.SortStableFunc(choices, func(a, b choice) int {
+		return cmp.Or(cmp.Compare(a.state, b.state), cmp.Compare(a.busy, b.busy))
+	})
+	nodes := make([]*node, len(choices))
+	for i, c := range choices {
+		nodes[i] = c.n
+	}
+	return nodes
+}
+
+// on runs do with the best server, and with the next one if that server stops meanwhile.
+func (s *Store) on(ctx context.Context, do func(driver.Conn) error) (err error) {
+	for _, n := range s.inOrder() {
+		n.busy.Add(1)
+		err = do(n.conn)
+		n.busy.Add(-1)
+		if err == nil || ctx.Err() != nil || !unavailable(err) {
+			return err
+		}
+		if len(s.nodes) > 1 {
+			n.become(down, err)
+		}
+	}
+	return err
+}
+
+// unavailable reports whether another server may still answer.
+func unavailable(err error) bool {
+	e, ok := errors.AsType[*clickhouse.Exception](err)
+	if !ok {
+		return true // the connection failed
+	}
+	switch e.Code {
+	case codeUnknownTable, codeUnknownDatabase, codeAborted, codeQueryCancelled: // it is starting or stopping
+		return true
+	}
+	return false
+}
+
+const (
+	codeUnknownTable    = 60
+	codeUnknownDatabase = 81
+	codeAborted         = 236
+	codeReplicaExists   = 253
+	codeQueryCancelled  = 394
+)
+
+// writer returns the server to insert into, and the settings that make an insert wait until
+// every copy that is up has it.
+func (s *Store) writer(ctx context.Context) (*node, clickhouse.Settings, error) {
+	if len(s.nodes) == 1 {
+		return s.nodes[0], clickhouse.Settings{}, nil
+	}
+	s.check(ctx)
+	first := s.inOrder()[0]
+	if state := first.state.Load(); state != ready {
+		return nil, nil, errors.New("no ClickHouse server is up and has all events")
+	}
+	copies := 0
+	for _, n := range s.nodes {
+		if n.state.Load() == ready {
+			copies++
+		}
+	}
+	return first, clickhouse.Settings{"insert_quorum": copies, "insert_quorum_timeout": copyTimeout.Milliseconds()}, nil
+}
+
+// TablesMissing reports whether a server is up without tables, which happens when an empty
+// one replaces another. CreateTables then fills it.
+func (s *Store) TablesMissing() bool {
+	return slices.ContainsFunc(s.nodes, func(n *node) bool { return n.empty.Load() })
+}
+
+// createCopies creates the missing tables on every server that is up. If one server has
+// tables from before there were copies, the others get their events.
+func (s *Store) createCopies(ctx context.Context) error {
+	var single, copied, empty []*node
+	var errs []error
+	for _, n := range s.nodes {
+		var plain, replicated uint64
+		if err := n.conn.QueryRow(ctx, `SELECT countIf(engine NOT LIKE 'Replicated%'), countIf(engine LIKE 'Replicated%') FROM (
+				SELECT engine FROM system.tables WHERE database = currentDatabase() AND name IN ('events', 'person_links')
+				UNION ALL -- left by a conversion that was cut off
+				SELECT 'detached' FROM system.detached_tables WHERE database = currentDatabase() AND table IN ('events', 'person_links')
+			)`).Scan(&plain, &replicated); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", n.addr, err))
+			continue
+		}
+		switch {
+		case plain > 0:
+			single = append(single, n)
+		case replicated == 2:
+			copied = append(copied, n)
+		default:
+			empty = append(empty, n)
+		}
+	}
+	if len(errs) == len(s.nodes) {
+		return errors.Join(errs...)
+	}
+	if len(single) > 1 || len(single) == 1 && len(copied) > 0 {
+		return fmt.Errorf("%s has events of its own, from before there were copies, and so has another server", single[0].addr)
+	}
+	// An empty server that is asked first would start without the events of one that is down.
+	if len(single)+len(copied) == 0 && len(errs) > 0 {
+		return fmt.Errorf("the first start needs all ClickHouse servers: %w", errors.Join(errs...))
+	}
+	for _, n := range single {
+		if err := n.convert(ctx); err != nil {
+			return fmt.Errorf("prepare the events on %s for copies: %w", n.addr, err)
+		}
+	}
+	for _, n := range copied {
+		if err := n.restore(ctx); err != nil {
+			return fmt.Errorf("register the events on %s in ClickHouse Keeper: %w", n.addr, err)
+		}
+	}
+	for _, n := range empty {
+		if err := n.createTables(ctx); err != nil {
+			return fmt.Errorf("create tables on %s: %w", n.addr, err)
+		}
+	}
+	s.check(ctx)
+	return nil
+}
+
+// createTables creates the tables on an empty server, which then fetches all events. If it
+// replaces one whose disk was lost, Keeper must forget the old one first.
+func (n *node) createTables(ctx context.Context) error {
+	for table, sql := range map[string]string{"events": schema, "person_links": linksSchema} {
+		sql = strings.Replace(sql, "ENGINE = ", "ENGINE = Replicated", 1)
+		err := n.conn.Exec(ctx, sql)
+		if e, ok := errors.AsType[*clickhouse.Exception](err); ok && e.Code == codeReplicaExists {
+			if err := n.forget(ctx, table); err != nil {
+				return err
+			}
+			err = n.conn.Exec(ctx, sql)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forget removes an earlier server with the same name from Keeper. ClickHouse refuses while
+// that one is still connected, or counts as connected because it stopped a moment ago.
+func (n *node) forget(ctx context.Context, table string) error {
+	var name, path string
+	if err := n.conn.QueryRow(ctx, `SELECT getMacro('replica'), replaceAll(replaceAll(value, '{database}', currentDatabase()), '{table}', $1)
+		FROM system.server_settings WHERE name = 'default_replica_path'`, table).Scan(&name, &path); err != nil {
+		return err
+	}
+	slog.Warn("a ClickHouse server is empty and gets its events from the others", "server", n.addr, "table", table)
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	return n.conn.Exec(ctx, "SYSTEM DROP REPLICA "+quote(name)+" FROM ZKPATH "+quote(path))
+}
+
+// convert turns the tables of a single server into the first copy, without rewriting events.
+// It can be repeated if it was cut off.
+func (n *node) convert(ctx context.Context) error {
+	for table, sql := range map[string]string{"events": schema, "person_links": linksSchema} {
+		var detached uint64
+		if err := n.conn.QueryRow(ctx, `SELECT count() FROM system.detached_tables
+			WHERE database = currentDatabase() AND table = $1`, table).Scan(&detached); err != nil {
+			return err
+		}
+		if detached == 0 {
+			if err := n.conn.Exec(ctx, sql); err != nil { // a database from before step 5 has no links
+				return err
+			}
+			var engine string
+			if err := n.conn.QueryRow(ctx, "SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = $1", table).Scan(&engine); err != nil {
+				return err
+			}
+			if strings.HasPrefix(engine, "Replicated") {
+				continue
+			}
+			slog.Info("preparing a ClickHouse table for copies", "server", n.addr, "table", table)
+			if err := n.conn.Exec(ctx, "DETACH TABLE "+table+" SYNC"); err != nil {
+				return err
+			}
+		}
+		if err := n.conn.Exec(ctx, "ATTACH TABLE "+table+" AS REPLICATED"); err != nil {
+			return err
+		}
+	}
+	return n.restore(ctx)
+}
+
+// restore registers events that Keeper does not know, because a conversion was cut off or
+// Keeper lost its data. While Keeper is down it returns an error.
+func (n *node) restore(ctx context.Context) error {
+	tables, err := collect(ctx, n.conn, func(rows driver.Rows) (t string, err error) { return t, rows.Scan(&t) },
+		`SELECT table FROM system.replicas WHERE database = currentDatabase() AND is_readonly AND table IN ('events', 'person_links')`)
+	if err != nil {
+		return err
+	}
+	for _, table := range tables {
+		if err := n.conn.Exec(ctx, "SYSTEM RESTORE REPLICA "+table); err != nil {
+			return err
+		}
+	}
+	return nil
+}
