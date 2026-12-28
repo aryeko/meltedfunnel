@@ -304,6 +304,23 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil || !strings.Contains(string(plan), "Granules") || !strings.Contains(string(plan), "ms, read") {
 		t.Errorf("plan = %q, %v", plan, err)
 	}
+	for _, rate := range []int{0, 100} {
+		dataset.Seed++
+		board, err := r.Board(ctx, []int{2}, rate, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := 0
+		for _, q := range board.Queries {
+			if len(q.Errors) > 0 || q.Latency.Samples != board.Queries[0].Latency.Samples {
+				t.Errorf("%s: %d samples, errors %v", q.Name, q.Latency.Samples, q.Errors)
+			}
+			last += q.Last
+		}
+		if whole := board.Queries[0]; len(board.Queries) != 7 || whole.Name != BoardName || last != whole.Latency.Samples || last < 2 {
+			t.Errorf("a board at %d events a second has results %+v", rate, board.Queries)
+		}
+	}
 	if err := Verify(context.WithoutCancel(ctx), server.URL, dataset.Checks); err != nil {
 		t.Error(err)
 	}
