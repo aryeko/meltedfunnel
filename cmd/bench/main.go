@@ -28,6 +28,7 @@ const usage = `usage:
   bench warm [-query <names>] [-clients <n>]           time each query, data cached
   bench cold -query <name>                             time one query once
   bench mixed -rate <n> [-clients 1,4,16] [-query ...] queries while events arrive
+  bench board [-clients 1,4] [-rate <n>]               time a dashboard of six charts, with -rate while events arrive
 
 Use bench/run.sh for a real run: it also reloads the data and empties the caches.
 `
@@ -64,8 +65,8 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	batch := flags.Int("batch", 1, "events in each request")
 	connections := flags.Int("connections", 256, "most ingest requests open at once")
 	repeatEvery := flags.Int("repeat-every", 0, "send every n-th request a second time instead of a new one")
-	rate := flags.Int("rate", 0, "events per second for a mixed run")
-	clients := flags.String("clients", "", "query clients: one number for a warm run (1), or one for each stage of a mixed run (1,4,16)")
+	rate := flags.Int("rate", 0, "events per second for a mixed run, or for a board")
+	clients := flags.String("clients", "", "query clients: one number for a warm run (1), or one for each stage of a mixed run (1,4,16) or a board (1,4)")
 	query := flags.String("query", "", "queries, separated by commas: "+strings.Join(bench.AllNames(), ", "))
 	flags.Parse(args)
 
@@ -119,18 +120,29 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	case "cold":
 		report, err = r.Cold(ctx, *query)
 	case "mixed":
-		var counts []int
-		for c := range strings.SplitSeq(cmp.Or(*clients, "1,4,16"), ",") {
-			n, err := strconv.Atoi(c)
-			if err != nil || n < 1 {
-				return errors.New("-clients must be numbers from 1, such as 1,4,16")
-			}
-			counts = append(counts, n)
+		counts, err := parseClients(cmp.Or(*clients, "1,4,16"))
+		if err != nil {
+			return err
 		}
 		if *rate < 1 {
 			return errors.New("-rate is required: half of what the ingest run held")
 		}
 		report, err = r.Mixed(ctx, *rate, names(bench.QueryNames), counts, *stage)
+		if err != nil {
+			return err
+		}
+	case "board":
+		counts, err := parseClients(cmp.Or(*clients, "1,4"))
+		if err != nil {
+			return err
+		}
+		if *rate < 0 {
+			return errors.New("-rate must be at least 1, or 0 for no events")
+		}
+		report, err = r.Board(ctx, counts, *rate, *stage)
+		if err != nil {
+			return err
+		}
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", command)
@@ -139,6 +151,18 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		fmt.Printf("held %d events/s, limit found: %t\n", report.HeldRate, report.LimitFound)
 	}
 	return err
+}
+
+func parseClients(list string) ([]int, error) {
+	var counts []int
+	for c := range strings.SplitSeq(list, ",") {
+		n, err := strconv.Atoi(c)
+		if err != nil || n < 1 {
+			return nil, errors.New("-clients must be numbers from 1, such as 1,4,16")
+		}
+		counts = append(counts, n)
+	}
+	return counts, nil
 }
 
 func readDataset(file string) (*bench.Dataset, error) {

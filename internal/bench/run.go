@@ -155,32 +155,9 @@ func (r *Runner) Cold(ctx context.Context, name string) (*Report, error) {
 func (r *Runner) Mixed(ctx context.Context, rate int, names []string, clients []int, stage time.Duration) (*Report, error) {
 	return r.run(ctx, "mixed", true, func() error {
 		r.report.Batch = 1
-		for _, n := range append([]int{0}, clients...) {
-			type answer struct {
-				results []QueryResult
-				err     error
-			}
-			answers := make(chan answer, 1)
-			go func() {
-				if n == 0 {
-					answers <- answer{}
-					return
-				}
-				results, err := r.queries(ctx, names, n, 0, stage)
-				answers <- answer{results, err}
-			}()
-			s, err := r.ingest(ctx, fmt.Sprintf("%d-clients", n), rate, 1, stage)
-			a := <-answers
-			if err := errors.Join(err, a.err); err != nil {
-				return err
-			}
-			r.addIngest(s)
-			r.addQueries("warm", a.results)
-			if s.Invalid {
-				return errors.New("the generator could not keep up, so this says nothing about the server")
-			}
-		}
-		return nil
+		return r.whileIngesting(ctx, rate, clients, stage, func(n int) ([]QueryResult, error) {
+			return r.queries(ctx, names, n, 0, stage)
+		})
 	})
 }
 
@@ -281,11 +258,11 @@ func (r *Runner) run(ctx context.Context, kind string, ingests bool, body func()
 
 const networkSamples = 500
 
-// checkNetwork asks for a page that does not exist, on one connection.
+// checkNetwork asks for something that does not exist, on one connection.
 func (r *Runner) checkNetwork(ctx context.Context) (Latency, error) {
 	samples := make([]time.Duration, networkSamples)
 	for i := range samples {
-		q, err := http.NewRequestWithContext(ctx, "GET", r.ServerURL+"/", nil)
+		q, err := http.NewRequestWithContext(ctx, "GET", r.ServerURL+"/i/none", nil)
 		if err != nil {
 			return Latency{}, err
 		}
@@ -361,6 +338,9 @@ func (r *Runner) addQueries(cache string, results []QueryResult) {
 		}
 		r.report.Queries = append(r.report.Queries, q)
 		fmt.Printf("  %-12s %s, %d clients, %s", q.Name, q.Cache, q.Clients, q.Latency)
+		if q.Last > 0 {
+			fmt.Printf(", last %d times", q.Last)
+		}
 		if q.Failed {
 			fmt.Printf(", FAILED %v", q.Errors)
 		}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one benchmark REPEATS times, each from freshly loaded data.
-# Usage: bench/run.sh ingest | batch | queries | mixed | outage
+# Usage: bench/run.sh ingest | batch | queries | mixed | board | outage
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,7 +20,7 @@ QUERIES=${QUERIES:-}
 CLIENTS=${CLIENTS:-}
 
 case $run in
-  ingest | batch | queries) ;;
+  ingest | batch | queries | board) ;;
   mixed | outage) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
   *) sed -n '2,3p' "$0" >&2; exit 2 ;;
 esac
@@ -160,12 +160,14 @@ empty_caches() {
   docker compose up -d server
 }
 
-# Queries change nothing, so one load is enough. KEEP=1 uses the events that are already
+# Queries change nothing, and neither does a board without RATE, so one load is enough. KEEP=1 uses the events that are already
 # there, such as after an upgrade. They must be those of EVENTS and SEED.
-if [[ $run == queries && ${KEEP:-} == 1 ]]; then
+read_only=
+[[ $run == queries || $run == board && -z $RATE ]] && read_only=1
+if [[ $read_only == 1 && ${KEEP:-} == 1 ]]; then
   bench load -events "$EVENTS" -seed "$SEED" $logins -keep
   bench verify
-elif [[ $run == queries ]]; then
+elif [[ $read_only == 1 ]]; then
   load
 fi
 for ((i = 1; i <= REPEATS; i++)); do
@@ -192,6 +194,10 @@ for ((i = 1; i <= REPEATS; i++)); do
     mixed)
       load
       measure mixed -connections "$CONNECTIONS" -repeat-every "$REPEAT_EVERY" -rate "$RATE" -query "$QUERIES" -clients "$CLIENTS" -stage "$STAGE"
+      ;;
+    board)
+      [[ $read_only == 1 ]] || load
+      measure board -connections "$CONNECTIONS" -rate "${RATE:-0}" -clients "$CLIENTS" -stage "$STAGE"
       ;;
     outage)
       load

@@ -15,11 +15,12 @@ stops until you add `REPLACE=1`.
 | `batch` | Do bigger requests help? | The same with 10 and 100 events per request |
 | `queries` | How slow is each query at this data size? | Each query alone: once with empty caches, then 100 times |
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
+| `board` | How long until a dashboard is complete? | Six charts asked for at the same moment, by 1 and then by 4 viewers, 100 times. With `RATE`, for a minute each while events arrive |
 | `outage` | Is anything lost while ClickHouse is down? | Three minutes at `RATE`. ClickHouse is killed after the first and started again after the second |
 
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
-`KEEP=1` lets `queries` use the events that are already stored, such as after an upgrade.
+`KEEP=1` lets `queries`, and `board` without `RATE`, use the events that are already stored, such as after an upgrade.
 
 `LOGINS=1` adds a login for three in ten IDs, so that they belong to another ID's person.
 It works with `KEEP=1` too, and then `waited` says how long applying them took.
@@ -36,7 +37,7 @@ It works with `KEEP=1` too, and then `waited` says how long applying them took.
 | `person_timeline` | The latest events of all IDs of one person |
 
 `CLIENTS` sets how many query clients run at once: one number for `queries` (1), or one for
-each stage of `mixed` (`1,4,16`). `COLD=` skips the runs with empty caches.
+each stage of `mixed` (`1,4,16`) or `board` (`1,4`). `COLD=` skips the runs with empty caches.
 
 To find out what limits the server, `POOL_SIZE` (16) sets its database connections, and
 `DB_PARAMS` sets Postgres settings for its sessions. `DB_PARAMS=synchronous_commit=off`
