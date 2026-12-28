@@ -41,6 +41,10 @@ This adds a project with the last 26 weeks of a small app, once. `docker compose
 shows its ID, which is 2 on a new install, and its read key is `mf_demo_read_key`. Nothing else
 can be sent to it.
 
+The first start makes up a password for the admin and shows it once in `docker compose logs server`.
+Set `ADMIN_PASSWORD` to choose it yourself, or to replace one that you lost, which also ends all
+sessions.
+
 Send an event:
 
 ```bash
@@ -90,7 +94,7 @@ right.
 | Events per day | `TrendsQuery` as above |
 | Active users per week | `"interval": "week"`, `"event": null`, `"math": "dau"` |
 | Top values of a property | Add `"trendsFilter": {"display": "ActionsBarValue"}` and `"breakdownFilter": {"breakdown": "country", "breakdown_limit": 10, "breakdown_hide_other_aggregation": true}` |
-| One user's latest events | `EventsQuery`, shown below |
+| One user's latest events | `EventsQuery`, shown below. Without `properties`, everyone's. `"event"` keeps one name, and `"orderBy": ["timestamp ASC"]` starts with the oldest |
 | Funnel | `FunnelsQuery`, shown below |
 | Weekly retention | `RetentionQuery`, shown below |
 
@@ -183,8 +187,35 @@ From about a second later, active users, funnels and retention count both IDs as
 also for past events. An `EventsQuery` with `"personId": "user_123"` in place of
 `properties` returns the events of all their IDs.
 
+To see all IDs of a person, when they were first and last seen, and how many events they have,
+ask with any of them:
+
+```bash
+curl 'http://localhost:8000/api/projects/1/persons/?distinct_id=anon-7' \
+  -H 'Authorization: Bearer mf_dev_read_key'
+```
+
 An ID that already belongs to a known user is not merged into another one, so two people
 who share a computer stay two people.
+
+## Projects, keys and boards
+
+These need the admin's session instead of a key:
+
+```bash
+curl -c cookies http://localhost:8000/api/login -d '{"password": "..."}'
+curl -b cookies http://localhost:8000/api/projects/ -d '{"name": "My app"}'
+```
+
+| Path under `/api/projects/` | What it has |
+|---|---|
+| | All projects. A new one comes with a write key |
+| `1/keys/` | Keys that send events (`"kind": "write"`) or ask questions (`"read"`). `DELETE` ends one at once |
+| `1/dashboards/` | Boards: `filters` holds the dates and property filters of all their charts |
+| `1/insights/` | Charts: a `query` as above without its `dateRange`, because the dates are the board's |
+
+A key is shown once, in the answer that creates it. A session also opens all queries above. It
+lasts 30 days, and after 10 wrong passwords in a minute, nobody can log in until the next one.
 
 ## Storage and limits
 
@@ -239,3 +270,4 @@ runs vet.
 - [System design](docs/system-design.md): the overall architecture, and step 0 in detail.
 - Design of each later step: [1](docs/step-1/design.md), [2](docs/step-2/design.md),
   [3](docs/step-3/design.md) and [4](docs/step-4/design.md). Step 0 has none of its own.
+- [Dashboard design](docs/dashboard/design.md): the screens for users, and what they need from the API.

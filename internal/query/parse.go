@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/api"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
@@ -74,6 +75,7 @@ type (
 		OrderBy    []string         `json:"orderBy"`
 		Limit      *int             `json:"limit"`
 		PersonID   string           `json:"personId"`
+		Event      string           `json:"event"`
 	}
 
 	funnelsQuery struct {
@@ -124,11 +126,8 @@ type trend struct {
 
 // timeline is a checked EventsQuery.
 type timeline struct {
-	columns       []string
-	distinctID    string
-	person        bool      // the events of all IDs of that person
-	after, before time.Time // after < timestamp < before
-	limit         int
+	columns []string
+	clickhouse.Timeline
 }
 
 // funnel is a checked FunnelsQuery.
@@ -152,7 +151,7 @@ func parse(body []byte) (any, error) {
 	var envelope struct {
 		Query jsontext.Value `json:"query"`
 	}
-	if err := decode(body, &envelope); err != nil {
+	if err := api.Decode(body, &envelope); err != nil {
 		return nil, err
 	}
 	var node struct {
@@ -162,30 +161,30 @@ func parse(body []byte) (any, error) {
 		return nil, errors.New("query must be an object")
 	}
 	if err := json.Unmarshal(envelope.Query, &node); err != nil {
-		return nil, describe(err)
+		return nil, api.Describe(err)
 	}
 	switch node.Kind {
 	case "TrendsQuery":
 		var q trendsQuery
-		if err := decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(envelope.Query, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
 	case "EventsQuery":
 		var q eventsQuery
-		if err := decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(envelope.Query, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
 	case "FunnelsQuery":
 		var q funnelsQuery
-		if err := decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(envelope.Query, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
 	case "RetentionQuery":
 		var q retentionQuery
-		if err := decode(envelope.Query, &q); err != nil {
+		if err := api.Decode(envelope.Query, &q); err != nil {
 			return nil, err
 		}
 		return q.check()
@@ -365,7 +364,7 @@ func isTotal(math string) bool { return math == "" || math == "total" }
 var columns = []string{"uuid", "event", "distinct_id", "timestamp", "properties"}
 
 func (q *eventsQuery) check() (timeline, error) {
-	t := timeline{columns: q.Select, limit: maxEvents}
+	t := timeline{q.Select, clickhouse.Timeline{Event: q.Event, Limit: maxEvents}}
 	if len(q.Select) == 0 {
 		return t, errors.New("select must list at least one column")
 	}
@@ -379,31 +378,37 @@ func (q *eventsQuery) check() (timeline, error) {
 		if len(q.Properties) > 0 || hasNUL(q.PersonID) {
 			return t, errors.New("personId is any distinct_id of the person, and takes no other filter")
 		}
-		t.distinctID, t.person = q.PersonID, true
-	case len(q.Properties) != 1:
-		return t, errors.New("properties must hold exactly one filter, on distinct_id")
-	default:
+		t.ID, t.Person = q.PersonID, true
+	case len(q.Properties) > 1:
+		return t, errors.New("properties can hold only one filter, on distinct_id")
+	case len(q.Properties) == 1:
 		f := q.Properties[0]
 		if f.Key != "distinct_id" || f.Type != "event_metadata" || f.Operator != "exact" || f.Value == "" || hasNUL(f.Value) {
 			return t, errors.New("the filter must be an event_metadata filter: distinct_id exact <value>")
 		}
-		t.distinctID = f.Value
+		t.ID = f.Value
 	}
-	if q.OrderBy != nil && !slices.Equal(q.OrderBy, []string{"timestamp DESC"}) {
-		return t, errors.New(`orderBy must be ["timestamp DESC"]`)
+	if hasNUL(q.Event) {
+		return t, errors.New("names cannot hold a NUL character")
+	}
+	if q.OrderBy != nil {
+		t.OldestFirst = slices.Equal(q.OrderBy, []string{"timestamp ASC"})
+		if !t.OldestFirst && !slices.Equal(q.OrderBy, []string{"timestamp DESC"}) {
+			return t, errors.New(`orderBy must be ["timestamp DESC"] or ["timestamp ASC"]`)
+		}
 	}
 	if q.Limit != nil {
-		t.limit = *q.Limit
+		t.Limit = *q.Limit
 	}
-	if t.limit < 1 || t.limit > maxEvents {
+	if t.Limit < 1 || t.Limit > maxEvents {
 		return t, fmt.Errorf("limit must be from 1 to %d", maxEvents)
 	}
 	// PostHog defaults to the last 24 hours. Asking for both keeps an answer from
 	// depending on when the query ran.
 	var errAfter, errBefore error
-	t.after, errAfter = time.Parse(time.RFC3339, q.After)
-	t.before, errBefore = time.Parse(time.RFC3339, q.Before)
-	if errAfter != nil || errBefore != nil || !t.after.Before(t.before) {
+	t.After, errAfter = time.Parse(time.RFC3339, q.After)
+	t.Before, errBefore = time.Parse(time.RFC3339, q.Before)
+	if errAfter != nil || errBefore != nil || !t.After.Before(t.Before) {
 		return t, errors.New("after and before must be RFC 3339 timestamps, in that order")
 	}
 	return t, nil
@@ -411,27 +416,4 @@ func (q *eventsQuery) check() (timeline, error) {
 
 func hasNUL(values ...string) bool {
 	return slices.ContainsFunc(values, func(s string) bool { return strings.Contains(s, "\x00") })
-}
-
-func decode(data []byte, into any) error {
-	return describe(json.Unmarshal(data, into, json.RejectUnknownMembers(true)))
-}
-
-// describe turns a decoding error into one that names the field, not the Go type.
-func describe(err error) error {
-	if err == nil {
-		return nil
-	}
-	semantic, ok := errors.AsType[*json.SemanticError](err)
-	if !ok {
-		return errors.New("the body is not valid JSON")
-	}
-	field := strings.ReplaceAll(strings.TrimPrefix(string(semantic.JSONPointer), "/"), "/", ".")
-	if errors.Is(err, json.ErrUnknownName) {
-		return fmt.Errorf("field %s is not supported", field)
-	}
-	if field == "" {
-		return errors.New("the body must be an object")
-	}
-	return fmt.Errorf("field %s has the wrong type", field)
 }

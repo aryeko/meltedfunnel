@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -15,11 +14,46 @@ import (
 // ErrUpgrading means that events from before an upgrade are still being copied.
 var ErrUpgrading = errors.New("events from before the upgrade are still being copied")
 
-// CreateProjectWith creates a project and stores its first events, both or neither. If a
-// project has this read key, it does nothing and returns created as false. Nobody gets to
-// know the write token, so no more events can come. The events must be in time order.
-func (s *Store) CreateProjectWith(ctx context.Context, name, readKey string, events func() []*Event) (id int64, created bool, err error) {
-	keyHash, tokenHash := sha256.Sum256([]byte(readKey)), sha256.Sum256([]byte(rand.Text()))
+// Project owns events, keys and boards.
+type Project struct {
+	ID   int64
+	Name string
+	Demo bool // its events are made up, and it has no write key
+}
+
+// Projects returns all projects, the oldest first.
+func (s *Store) Projects(ctx context.Context) ([]Project, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, name, is_demo FROM projects ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Project])
+}
+
+// Project returns one project.
+func (s *Store) Project(ctx context.Context, id int64) (p Project, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT id, name, is_demo FROM projects WHERE id = $1`, id).Scan(&p.ID, &p.Name, &p.Demo)
+	return p, found(err)
+}
+
+// CreateProject creates a project with one write key.
+func (s *Store) CreateProject(ctx context.Context, name, writeKey string) (p Project, err error) {
+	p.Name = name
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO projects (name) VALUES ($1) RETURNING id`, name).Scan(&p.ID); err != nil {
+			return err
+		}
+		_, err := createKey(ctx, tx, p.ID, WriteKey, "First write key", writeKey)
+		return err
+	})
+	return p, err
+}
+
+// CreateDemo creates a project and stores its events and a board, all or nothing. If a
+// project has this read key, it does nothing and returns created as false. The project has
+// no write key, so no more events can come. The events must be in time order.
+func (s *Store) CreateDemo(ctx context.Context, name, readKey string, board Board, events func() []*Event) (id int64, created bool, err error) {
+	keyHash := sha256.Sum256([]byte(readKey))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Two servers can start together.
 		if err := lockSchema(ctx, tx); err != nil {
@@ -32,8 +66,14 @@ func (s *Store) CreateProjectWith(ctx context.Context, name, readKey string, eve
 		if s.counting.Load() {
 			return ErrUpgrading // or these events would be missing in the totals
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO projects (name, token_hash, read_key_hash) VALUES ($1, $2, $3) RETURNING id`,
-			name, tokenHash[:], keyHash[:]).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO projects (name, read_key_hash, is_demo) VALUES ($1, $2, true) RETURNING id`,
+			name, keyHash[:]).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := createKey(ctx, tx, id, ReadKey, "First read key", readKey); err != nil {
+			return err
+		}
+		if _, err := createBoard(ctx, tx, id, board); err != nil {
 			return err
 		}
 		all := events()

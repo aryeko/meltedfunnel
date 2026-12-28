@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/copier"
@@ -22,6 +23,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/query"
+	"github.com/aryeko/meltedfunnel/internal/workspace"
 )
 
 func main() {
@@ -86,20 +88,21 @@ func run() error {
 		}
 	}
 	if env("DEMO_DATA", "0") == "1" {
-		// Before the handlers, because they read the projects once.
 		if err := addDemo(ctx, store); err != nil {
 			return err
 		}
 	}
-	captureHandler, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, writers, maxBatch, wait, m), m)
+	keys, err := access.LoadKeys(ctx, store)
 	if err != nil {
-		return fmt.Errorf("load projects: %w", err)
+		return fmt.Errorf("load keys: %w", err)
 	}
-
-	queryHandler, err := query.NewHandler(ctx, store, columns, maxQueries)
+	login, err := access.NewLogin(ctx, store, os.Getenv("ADMIN_PASSWORD"))
 	if err != nil {
-		return fmt.Errorf("load projects: %w", err)
+		return err
 	}
+	who := &access.Access{Keys: keys, Login: login}
+	captureHandler := capture.NewHandler(keys, ingest.NewWriter(store, writers, maxBatch, wait, m), m)
+	queryHandler := query.NewHandler(who, store, columns, maxQueries)
 
 	copying := make(chan struct{})
 	go func() {
@@ -108,11 +111,19 @@ func run() error {
 	}()
 	defer func() { stop(); <-copying }() // before the databases are closed
 
-	api := http.NewServeMux()
-	api.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
-	api.Handle("POST "+query.Path, m.Instrument("query", queryHandler))
-	api.Handle("GET "+query.EventDefinitionsPath, m.Instrument("event_definitions", http.HandlerFunc(queryHandler.EventDefinitions)))
-	api.Handle("GET "+query.PropertyDefinitionsPath, m.Instrument("property_definitions", http.HandlerFunc(queryHandler.PropertyDefinitions)))
+	private := http.NewServeMux()
+	private.Handle("POST "+query.Path, m.Instrument("query", queryHandler))
+	private.Handle("GET "+query.EventDefinitionsPath, m.Instrument("event_definitions", http.HandlerFunc(queryHandler.EventDefinitions)))
+	private.Handle("GET "+query.PropertyDefinitionsPath, m.Instrument("property_definitions", http.HandlerFunc(queryHandler.PropertyDefinitions)))
+	private.Handle("GET "+query.PersonsPath, m.Instrument("persons", http.HandlerFunc(queryHandler.Persons)))
+	private.HandleFunc("POST /api/login", login.Start)
+	private.HandleFunc("POST /api/logout", login.End)
+	workspace.NewHandler(store, who).Register(private)
+
+	public := http.NewServeMux()
+	public.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
+	// A page of another site must not use the admin's session.
+	public.Handle("/api/", http.NewCrossOriginProtection().Handler(private))
 
 	// Metrics and profiles have their own port, so the API can be exposed alone.
 	internal := http.NewServeMux()
@@ -122,7 +133,7 @@ func run() error {
 	internal.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
 
 	servers := []*http.Server{
-		{Addr: env("LISTEN_ADDR", ":8000"), Handler: api, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second},
+		{Addr: env("LISTEN_ADDR", ":8000"), Handler: public, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second},
 		{Addr: env("METRICS_ADDR", ":9464"), Handler: internal, ReadHeaderTimeout: 5 * time.Second},
 	}
 	failed := make(chan error, len(servers))
@@ -145,7 +156,7 @@ func run() error {
 
 // addDemo creates the demo project the first time.
 func addDemo(ctx context.Context, store *postgres.Store) error {
-	id, created, err := store.CreateProjectWith(ctx, "Demo", "mf_demo_read_key", func() []*postgres.Event { return demo.Events(time.Now()) })
+	id, created, err := store.CreateDemo(ctx, "Demo", "mf_demo_read_key", demo.Board(), func() []*postgres.Event { return demo.Events(time.Now()) })
 	if errors.Is(err, postgres.ErrUpgrading) {
 		slog.Warn("no demo data yet: restart the server once all events are copied to ClickHouse")
 		return nil

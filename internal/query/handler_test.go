@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
 	"github.com/aryeko/meltedfunnel/internal/copier"
@@ -132,14 +133,16 @@ func connect(t *testing.T, url string) *pgx.Conn {
 
 func handler(t *testing.T, store *postgres.Store, columns *clickhouse.Store) http.Handler {
 	t.Helper()
-	h, err := query.NewHandler(t.Context(), store, columns, 1)
+	keys, err := access.LoadKeys(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := query.NewHandler(&access.Access{Keys: keys}, store, columns, 1)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, h)
 	mux.HandleFunc("GET "+query.EventDefinitionsPath, h.EventDefinitions)
 	mux.HandleFunc("GET "+query.PropertyDefinitionsPath, h.PropertyDefinitions)
+	mux.HandleFunc("GET "+query.PersonsPath, h.Persons)
 	return mux
 }
 
@@ -262,11 +265,11 @@ func TestUnusualValues(t *testing.T) {
 			}
 		}
 	}
-	timeline, err := columns.UserTimeline(t.Context(), 1, who, from, to, 100)
+	timeline, err := columns.Timeline(t.Context(), 1, clickhouse.Timeline{ID: who, After: from, Before: to, Limit: 100})
 	if err != nil || len(timeline) != 7 {
 		t.Errorf("%d events of %q, want 7 (%v)", len(timeline), who, err)
 	}
-	far, err := columns.UserTimeline(t.Context(), 1, "far", time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), 100)
+	far, err := columns.Timeline(t.Context(), 1, clickhouse.Timeline{ID: "far", Before: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), Limit: 100})
 	if err != nil || len(far) != 2 || !far[0].Timestamp.Equal(postgres.LastTime) || !far[1].Timestamp.Equal(postgres.FirstTime) {
 		t.Errorf("far events: %+v, %v", far, err)
 	}
@@ -448,6 +451,7 @@ func TestRejects(t *testing.T) {
 		{"no range", "", "", strings.Replace(bob, "2026-10-01T00:00:00Z", "", 1), 400, "invalid_input", "after and before"},
 		{"events limit", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"limit":101`), 400, "invalid_input", "limit"},
 		{"person and filter", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"personId":"ann"`), 400, "invalid_input", "personId"},
+		{"other order", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"orderBy":["event"]`), 400, "invalid_input", "orderBy"},
 		{"one step", "", "", asFunnel(funnel(view, "")), 400, "invalid_input", "2 to 10 steps"},
 		{"any event as a step", "", "", asFunnel(funnel(view+`,{"kind":"EventsNode"}`, "")), 400, "invalid_input", "event name"},
 		{"unordered funnel", "", "", asFunnel(funnel(view+","+view, `"funnelOrderType":"unordered"`)), 400, "invalid_input", "funnelOrderType"},
@@ -673,6 +677,26 @@ func TestPeople(t *testing.T) {
 	}
 	expect(t, h, fmt.Sprintf(timeline, "fay"), head+`["signup","fay"],["view","fay"],["view","fay"]]}`)
 	expect(t, h, fmt.Sprintf(timeline, "nobody"), head+`]}`)
+	// One event name, the oldest first, and everyone's events.
+	expect(t, h, strings.Replace(fmt.Sprintf(timeline, "anon-1"), `"after"`, `"event":"signup","orderBy":["timestamp ASC"],"limit":1,"after"`, 1),
+		`{"columns":["event","distinct_id"],"offset":0,"limit":1,"hasMore":false,"results":[["signup","dan"]]}`)
+	expect(t, h, `{"query":{"kind":"EventsQuery","select":["event","distinct_id"],"event":"signup","orderBy":["timestamp ASC"],"limit":1,
+		"after":"2026-10-01T00:00:00Z","before":"2026-11-01T00:00:00Z"}}`,
+		`{"columns":["event","distinct_id"],"offset":0,"limit":1,"hasMore":true,"results":[["signup","eve"]]}`)
+
+	// Any ID finds the person, whose known ID comes first although the other one is older.
+	for _, who := range []string{"dan", "anon-1"} {
+		w := get(t, h, "1", "/persons/?distinct_id="+who)
+		if want := `"distinct_ids":["dan","anon-1"]`; w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), `"event_count":4`) {
+			t.Errorf("person %s: %d %s", who, w.Code, w.Body)
+		}
+	}
+	if w := get(t, h, "1", "/persons/?distinct_id=nobody"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"results":[]`) {
+		t.Errorf("nobody: %d %s", w.Code, w.Body)
+	}
+	if w := get(t, h, "1", "/persons/"); w.Code != http.StatusBadRequest {
+		t.Errorf("no ID: %d %s", w.Code, w.Body)
+	}
 
 	columns.QueryMemory = 1 << 10
 	w := post(t.Context(), h, "1", "Bearer key_1", retention)
@@ -684,7 +708,7 @@ func TestPeople(t *testing.T) {
 // While Postgres still answers, it cannot answer these.
 func TestWaitsForTheUpgrade(t *testing.T) {
 	h, _ := setupOld(t)
-	for _, path := range []string{"/event_definitions/", "/property_definitions/"} {
+	for _, path := range []string{"/event_definitions/", "/property_definitions/", "/persons/?distinct_id=bob"} {
 		if w := get(t, h, "1", path); w.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
@@ -699,6 +723,7 @@ func TestWaitsForTheUpgrade(t *testing.T) {
 		trends("2026-10-04", "2026-10-21", users+","+where("exact", "US")),
 		trends("2026-10-04", "2026-10-08", fmt.Sprintf(country, 10)+","+where("exact", "US")),
 		`{"query":{"kind":"EventsQuery","select":["event"],"personId":"bob","after":"2026-10-01T00:00:00Z","before":"2026-11-01T00:00:00Z"}}`,
+		`{"query":{"kind":"EventsQuery","select":["event"],"after":"2026-10-01T00:00:00Z","before":"2026-11-01T00:00:00Z"}}`,
 	} {
 		w := post(t.Context(), h, "1", "Bearer key_1", body)
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "upgrading") {

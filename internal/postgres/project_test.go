@@ -9,7 +9,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/postgres/postgrestest"
 )
 
-func TestCreateProjectWithWaitsForTheUpgrade(t *testing.T) {
+func TestCreateDemoWaitsForTheUpgrade(t *testing.T) {
 	url := postgrestest.NewDatabase(t)
 	postgrestest.Exec(t, url, postgrestest.OldTable+`INSERT INTO events VALUES
 		(1, '2026-10-05Z', now(), gen_random_uuid(), 'view', 'ann', '{}')`)
@@ -18,11 +18,11 @@ func TestCreateProjectWithWaitsForTheUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
-	_, _, err = store.CreateProjectWith(t.Context(), "Demo", "key", func() []*postgres.Event { return nil })
+	_, _, err = store.CreateDemo(t.Context(), "Demo", "key", postgres.Board{Name: "Board", Filters: []byte("{}")}, func() []*postgres.Event { return nil })
 	if !errors.Is(err, postgres.ErrUpgrading) {
 		t.Errorf("got %v, want a refusal", err)
 	}
-	if projects, err := store.ProjectsByReadKey(t.Context()); err != nil || len(projects) != 0 {
+	if projects, err := store.Projects(t.Context()); err != nil || len(projects) != 0 {
 		t.Errorf("%d projects, %v", len(projects), err)
 	}
 }

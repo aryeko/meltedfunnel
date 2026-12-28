@@ -40,6 +40,7 @@ const (
 
 	QueryEventNames    = "event_names"
 	QueryPropertyNames = "property_names"
+	QueryPerson        = "person"
 )
 
 // Metrics holds the server's collectors in their own registry.

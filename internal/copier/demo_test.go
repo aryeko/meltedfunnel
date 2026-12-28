@@ -17,7 +17,7 @@ func TestCopiesTheDemoProject(t *testing.T) {
 	var events []*postgres.Event
 	create := func() bool {
 		t.Helper()
-		_, created, err := d.from.CreateProjectWith(t.Context(), "Demo", "key", func() []*postgres.Event {
+		_, created, err := d.from.CreateDemo(t.Context(), "Demo", "key", demo.Board(), func() []*postgres.Event {
 			events = demo.Events(time.Now())
 			return events
 		})

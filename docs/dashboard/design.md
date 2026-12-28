@@ -1,0 +1,60 @@
+# Dashboard: technical design
+
+The dashboard ships inside the server's binary and asks the same HTTP API as any script, so
+nothing on screen is out of reach for `curl`. It adds no database and no cache. Whether a board
+needs a cache is decided by a benchmark at 100M events, not in advance.
+
+```
+Browser (React)                      Scripts                 Apps
+  |  page, session cookie              |  read key             |  write key
+  v                                    v                       v
++------------------------------ Go server ------------------------------+
+|  Pages, login, projects,       Query API                Capture API   |
+|  keys, boards, charts                                                 |
++----------|--------------------------|-------------------------|-------+
+           v                          v                         v
+        Postgres                  ClickHouse                Postgres
+```
+
+## Server
+
+**Login.** There is one admin password. It comes from `ADMIN_PASSWORD`, or is made up at the
+first start and written to the log once. Postgres holds a PBKDF2 hash. A session is a random value
+in an `HttpOnly`, `SameSite=Strict` cookie that lasts 30 days. Postgres holds its hash, so a
+restart ends no session, and a new password ends all of them. After 10 wrong passwords in a minute,
+login waits for the next one. This limit is for everyone together, because behind a proxy all
+requests can come from one address. Someone who guesses can therefore keep the admin from logging
+in, but not end a session. Go's `CrossOriginProtection` refuses changes that a page of another site
+asks for.
+
+**Keys.** They moved from two columns of `projects` into `project_keys`, so a project can have
+several and lose one. The columns stay, and each start copies the keys that are missing. A revoked
+key keeps its row, so it never comes back. Both APIs check keys in memory, as before, and a change
+counts at once. This assumes one server, like the rest of v1.0.
+
+**Boards and charts.** The API calls them `dashboards` and `insights`, as PostHog does. A chart
+belongs to one board and is stored as its query without dates. It is checked by the parser that
+runs it, so a chart that cannot run cannot be saved. The dates belong to the board, for example
+`-12w`. Only the browser turns them into days, so one place says what "last 12 weeks" means.
+
+**First run.** It needs no query of its own: an empty list of `event_definitions` means that no
+event has arrived.
+
+## Browser app
+
+React, TypeScript and Vite in `web/`. React is the only library that runs in the browser.
+
+- **The address holds the view:** project, board, dates, filters and the chart in Explore. A
+  reload, the back button and a copied link give the same view.
+- **Dates:** "last 12 weeks" is 12 finished weeks, Monday to Sunday. "Last 28 days" includes
+  today, so a new project shows its first events at once. All dates are in UTC.
+- **Each chart loads alone** and shows its own error. Leaving a page cancels its queries.
+- **Comparing with the period before** asks for both in one query and splits the answer.
+- **Keyboard:** the block city is one stop for Tab, and arrow keys move between blocks. The
+  table has the same numbers for screen readers.
+- **Fonts come from the binary,** so an installation makes no request to anyone else. The content
+  policy allows only the server itself.
+- **The Go code builds without Node.** The server then answers the API and says how to build the
+  pages. The Docker image builds both.
+
+Not in this version: moving charts on a board, and renaming or deleting projects.

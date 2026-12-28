@@ -67,7 +67,13 @@ func Open(ctx context.Context, url string, poolSize int32, m *metrics.Metrics) (
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
-	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return createTables(ctx, tx) }); err != nil {
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := createTables(ctx, tx); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, moveKeys)
+		return err
+	}); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("create tables: %w", err)
 	}
@@ -105,38 +111,15 @@ func (s *Store) Close() { s.pool.Close() }
 // of them is already in use.
 func (s *Store) EnsureProject(ctx context.Context, name, token, readKey string) error {
 	tokenHash, keyHash := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(readKey))
-	_, err := s.pool.Exec(ctx,
-		`INSERT INTO projects (name, token_hash, read_key_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-		name, tokenHash[:], keyHash[:])
-	return err
-}
-
-// ProjectsByToken returns every project ID, keyed by the SHA-256 of its write token.
-func (s *Store) ProjectsByToken(ctx context.Context) (map[[sha256.Size]byte]int64, error) {
-	return s.projects(ctx, `SELECT token_hash, id FROM projects`)
-}
-
-// ProjectsByReadKey returns every project ID, keyed by the SHA-256 of its read key.
-func (s *Store) ProjectsByReadKey(ctx context.Context) (map[[sha256.Size]byte]int64, error) {
-	return s.projects(ctx, `SELECT read_key_hash, id FROM projects`)
-}
-
-func (s *Store) projects(ctx context.Context, sql string) (map[[sha256.Size]byte]int64, error) {
-	rows, err := s.pool.Query(ctx, sql)
-	if err != nil {
-		return nil, err
-	}
-	projects := make(map[[sha256.Size]byte]int64)
-	var hash []byte
-	var id int64
-	_, err = pgx.ForEachRow(rows, []any{&hash, &id}, func() error {
-		if len(hash) != sha256.Size {
-			return fmt.Errorf("project %d has a key hash of %d bytes", id, len(hash))
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO projects (name, token_hash, read_key_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+			name, tokenHash[:], keyHash[:]); err != nil {
+			return err
 		}
-		projects[[sha256.Size]byte(hash)] = id
-		return nil
+		_, err := tx.Exec(ctx, moveKeys)
+		return err
 	})
-	return projects, err
 }
 
 // One statement for any number of events, so Postgres prepares it only once.

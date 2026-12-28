@@ -133,9 +133,12 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 func (r *Runner) savePlans(ctx context.Context, names []string) error {
 	project := r.Dataset.Checks[0].Project
 	from, to := firstDay, firstDay.AddDate(0, 0, days)
+	one := clickhouse.Timeline{ID: distinctID(0), After: from.Add(-time.Second), Before: to, Limit: timelineLimit + 1}
+	person := one
+	person.Person = true
 	plans := map[string]clickhouse.Query{
-		"timeline":        clickhouse.UserTimelineQuery(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1),
-		"person_timeline": clickhouse.PersonTimelineQuery(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1),
+		"timeline":        clickhouse.TimelineQuery(project, one),
+		"person_timeline": clickhouse.TimelineQuery(project, person),
 	}
 	for suffix, filters := range map[string][]clickhouse.Filter{"": nil, chromeSuffix: {{Property: "browser", Value: "Chrome"}}} {
 		plans["trend"+suffix] = clickhouse.EventsPerDayQuery(project, eventNames[0], from, to, filters)
