@@ -121,7 +121,7 @@ func createProject(h *Handler, r *http.Request, body func(any) error) (int, any,
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusCreated, project{ID: p.ID, Name: p.Name, APIToken: token}, h.access.Keys.Reload(r.Context())
+	return http.StatusCreated, project{ID: p.ID, Name: p.Name, APIToken: token}, h.access.Keys.Changed(r.Context())
 }
 
 func newKey(kind postgres.KeyKind) string { return "mf_" + string(kind) + "_" + rand.Text() }
@@ -173,14 +173,16 @@ func createKey(h *Handler, r *http.Request, body func(any) error) (int, any, err
 	}
 	created := showKey(k)
 	created.Value = value
-	return http.StatusCreated, created, h.access.Keys.Reload(r.Context())
+	return http.StatusCreated, created, h.access.Keys.Changed(r.Context())
 }
 
 func revokeKey(h *Handler, r *http.Request, _ func(any) error) (int, any, error) {
-	if err := h.store.RevokeKey(r.Context(), id(r, "project_id"), id(r, "id")); err != nil {
+	revoked := h.store.RevokeKey(r.Context(), id(r, "project_id"), id(r, "id"))
+	// Also after an error: the key may be revoked by now, or by an earlier try that got no further.
+	if err := h.access.Keys.Changed(r.Context()); err != nil {
 		return 0, nil, err
 	}
-	return http.StatusNoContent, nil, h.access.Keys.Reload(r.Context())
+	return http.StatusNoContent, nil, revoked
 }
 
 type (

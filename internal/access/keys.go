@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
@@ -21,11 +22,18 @@ type Keys struct {
 // LoadKeys reads the keys.
 func LoadKeys(ctx context.Context, store *postgres.Store) (*Keys, error) {
 	k := &Keys{store: store}
-	return k, k.Reload(ctx)
+	return k, k.reload(ctx)
 }
 
-// Reload reads the keys again, after one was created or revoked.
-func (k *Keys) Reload(ctx context.Context) error {
+// Changed reads the keys again, after one was created or revoked. It does so even if the
+// request that changed them is gone, because a revoked key must not live on in memory.
+func (k *Keys) Changed(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return k.reload(ctx)
+}
+
+func (k *Keys) reload(ctx context.Context) error {
 	k.reloading.Lock()
 	defer k.reloading.Unlock()
 	active, err := k.store.ActiveKeys(ctx)

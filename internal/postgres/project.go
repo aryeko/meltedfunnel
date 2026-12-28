@@ -50,7 +50,7 @@ func (s *Store) CreateProject(ctx context.Context, name, writeKey string) (p Pro
 }
 
 // CreateDemo creates a project and stores its events and a board, all or nothing. If a
-// project has this read key, it does nothing and returns created as false. The project has
+// project has this read key, it adds no events and returns created as false. The project has
 // no write key, so no more events can come. The events must be in time order.
 func (s *Store) CreateDemo(ctx context.Context, name, readKey string, board Board, events func() []*Event) (id int64, created bool, err error) {
 	keyHash := sha256.Sum256([]byte(readKey))
@@ -60,6 +60,9 @@ func (s *Store) CreateDemo(ctx context.Context, name, readKey string, board Boar
 			return err
 		}
 		err := tx.QueryRow(ctx, `SELECT id FROM projects WHERE read_key_hash = $1`, keyHash[:]).Scan(&id)
+		if err == nil {
+			return upgradeDemo(ctx, tx, id, board)
+		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -95,4 +98,14 @@ func (s *Store) CreateDemo(ctx context.Context, name, readKey string, board Boar
 		return 0, false, fmt.Errorf("create project %s: %w", name, err)
 	}
 	return id, created, nil
+}
+
+// upgradeDemo marks a demo project from before there were boards, and gives it its board.
+func upgradeDemo(ctx context.Context, tx pgx.Tx, id int64, board Board) error {
+	marked, err := tx.Exec(ctx, `UPDATE projects SET is_demo = true WHERE id = $1 AND NOT is_demo`, id)
+	if err != nil || marked.RowsAffected() == 0 {
+		return err
+	}
+	_, err = createBoard(ctx, tx, id, board)
+	return err
 }

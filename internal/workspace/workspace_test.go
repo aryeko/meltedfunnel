@@ -19,6 +19,7 @@ const password = "correct horse"
 
 type server struct {
 	http.Handler
+	store  *postgres.Store
 	keys   *access.Keys
 	cookie *http.Cookie
 }
@@ -48,7 +49,7 @@ func setup(t *testing.T) *server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", login.Start)
 	workspace.NewHandler(store, &access.Access{Keys: keys, Login: login}).Register(mux)
-	s := &server{Handler: mux, keys: keys}
+	s := &server{Handler: mux, store: store, keys: keys}
 	w := s.do("POST", "/api/login", `{"password":"`+password+`"}`)
 	if len(w.Result().Cookies()) != 1 {
 		t.Fatalf("login: %d %s", w.Code, w.Body)
@@ -127,6 +128,19 @@ func TestProjectsAndKeys(t *testing.T) {
 	s.ask(t, "POST", "/api/projects/3/keys/", `{"kind":"admin","name":"x"}`, http.StatusBadRequest)
 	s.ask(t, "POST", "/api/projects/9/keys/", `{"kind":"read","name":"x"}`, http.StatusNotFound)
 	s.ask(t, "POST", "/api/projects/2/keys/", `{"kind":"write","name":"x"}`, http.StatusBadRequest) // the demo
+}
+
+// A request can end between the change in the database and the one in memory.
+func TestRevokingAgainEndsTheKey(t *testing.T) {
+	s := setup(t)
+	key := s.ask(t, "POST", "/api/projects/1/keys/", `{"kind":"read","name":"CI"}`, http.StatusCreated)
+	if err := s.store.RevokeKey(t.Context(), 1, int64(key["id"].(float64))); err != nil {
+		t.Fatal(err)
+	}
+	s.ask(t, "DELETE", fmt.Sprintf("/api/projects/1/keys/%v/", key["id"]), "", http.StatusNotFound)
+	if _, ok := s.keys.Project(postgres.ReadKey, key["value"].(string)); ok {
+		t.Error("the revoked key still works")
+	}
 }
 
 func TestBoardsAndCharts(t *testing.T) {
