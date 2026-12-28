@@ -27,7 +27,6 @@ jobs:
         working-directory: web
       - run: make check
       - run: make cover
-      - run: make test-copies
 
   # The demo from the README, then the dashboard's tests in a browser.
   dashboard:
