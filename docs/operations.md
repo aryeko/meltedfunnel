@@ -10,6 +10,9 @@ The first start makes up a password for the admin and shows it once in `docker c
 Set `ADMIN_PASSWORD` to choose it yourself, or to replace one that you lost, which also ends all
 sessions. It needs at least 8 characters.
 
+The server and both databases may use 4 CPUs each. If Docker has fewer, set `CPUS`, such as
+`CPUS=2 docker compose up -d --build`.
+
 `make down` stops everything and keeps the data.
 
 **Before other people can reach it:** all ports are bound to `127.0.0.1`, and the database passwords and

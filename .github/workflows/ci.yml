@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - run: echo "CPUS=$(nproc)" >> "$GITHUB_ENV" # some runners have fewer than the 4 in compose.yaml
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - uses: actions/setup-node@v7
@@ -33,6 +34,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - run: echo "CPUS=$(nproc)" >> "$GITHUB_ENV" # some runners have fewer than the 4 in compose.yaml
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: make demo

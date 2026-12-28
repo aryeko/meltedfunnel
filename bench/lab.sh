@@ -52,6 +52,10 @@ cd "$dir"
 
 export BENCH_USER="$(id -u):$(id -g)" GIT_COMMIT=$tag KEEP_WEEKS=0
 export HOST_INFO="$(uname -sm); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
+# Grafana finds a container's name between the project's name and its number.
+dashboard=observability/grafana/dashboards/run.json
+sed 's/meltedfunnel-(/meltedfunnel-lab-(/g' "$dashboard" >"$dashboard.lab"
+mv "$dashboard.lab" "$dashboard"
 mkdir -p bench/out
 rm -rf bench/out/results
 docker compose --profile observability up -d --build

@@ -15,7 +15,8 @@ measurement showed why. The code, benchmark and results of every step are here, 
 
 ## Try it
 
-You need Docker with at least 4 CPUs. This starts it with 26 weeks of made-up data:
+You need Docker, `git` and `make`. This starts it with 26 weeks of made-up data. If Docker has fewer than
+4 CPUs, say how many, such as `CPUS=2 make demo`:
 
 ```bash
 git clone https://github.com/aryeko/meltedfunnel.git
