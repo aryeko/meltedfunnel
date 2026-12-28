@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Events stored per second while 16 clients run queries</title><desc id="d">step 0: 250/s; step 1: 580/s; step 2: 580/s; step 3: 12,790/s; step 4: 12,800/s; step 5: 12,800/s of 12,800 sent</desc>
+<text x="0" y="18" font-size="15" font-weight="600" fill="#111827">Events stored per second while 16 clients run queries</text><text x="760" y="18" text-anchor="end" font-size="13" fill="#4b5565">12,800 sent</text>
+<text x="0" y="54" font-size="14" font-weight="600" fill="#111827">Step 0</text><text x="0" y="72" font-size="13" fill="#4b5565">One Postgres table, one insert per event</text>
+<rect x="360" y="42" width="400" height="28" rx="4" fill="#eef0f4"/><rect x="360" y="42" width="7.8" height="28" rx="2" fill="#b42318"/>
+<text x="774" y="61" font-size="14" font-weight="600" fill="#111827">250/s</text>
+<text x="0" y="103" font-size="14" font-weight="600" fill="#111827">Step 1</text><text x="0" y="121" font-size="13" fill="#4b5565">Two indexes</text>
+<rect x="360" y="91" width="400" height="28" rx="4" fill="#eef0f4"/><rect x="360" y="91" width="18.1" height="28" rx="2" fill="#b42318"/>
+<text x="774" y="110" font-size="14" font-weight="600" fill="#111827">580/s</text>
+<text x="0" y="152" font-size="14" font-weight="600" fill="#111827">Step 2</text><text x="0" y="170" font-size="13" fill="#4b5565">Many events in one commit</text>
+<rect x="360" y="140" width="400" height="28" rx="4" fill="#eef0f4"/><rect x="360" y="140" width="18.1" height="28" rx="2" fill="#b42318"/>
+<text x="774" y="159" font-size="14" font-weight="600" fill="#111827">580/s</text>
+<text x="0" y="201" font-size="14" font-weight="600" fill="#111827">Step 3</text><text x="0" y="219" font-size="13" fill="#4b5565">Totals, weekly partitions, 4 queries at once</text>
+<rect x="360" y="189" width="400" height="28" rx="4" fill="#eef0f4"/><rect x="360" y="189" width="399.7" height="28" rx="4" fill="#2154d8"/>
+<text x="774" y="208" font-size="14" font-weight="600" fill="#111827">12,790/s</text>
+<text x="0" y="250" font-size="14" font-weight="600" fill="#111827">Step 4</text><text x="0" y="268" font-size="13" fill="#4b5565">ClickHouse answers the queries</text>
+<rect x="360" y="238" width="400" height="28" rx="4" fill="#eef0f4"/><rect x="360" y="238" width="400.0" height="28" rx="4" fill="#2154d8"/>
+<text x="774" y="257" font-size="14" font-weight="600" fill="#111827">12,800/s</text>
+<text x="0" y="299" font-size="14" font-weight="600" fill="#111827">Step 5</text><text x="0" y="317" font-size="13" fill="#4b5565">Funnels, retention, several IDs per person</text>
+<rect x="360" y="287" width="400" height="28" rx="4" fill="#eef0f4"/><rect x="360" y="287" width="400.0" height="28" rx="4" fill="#2154d8"/>
+<text x="774" y="306" font-size="14" font-weight="600" fill="#111827">12,800/s</text>
+</svg>

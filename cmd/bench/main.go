@@ -29,6 +29,7 @@ const usage = `usage:
   bench cold -query <name>                             time one query once
   bench mixed -rate <n> [-clients 1,4,16] [-query ...] queries while events arrive
   bench board [-clients 1,4] [-rate <n>]               time a dashboard of six charts, with -rate while events arrive
+  bench compare <folder>                               the steps that bench/lab.sh replayed, side by side
 
 Use bench/run.sh for a real run: it also reloads the data and empties the caches.
 `
@@ -43,6 +44,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) == 2 && args[0] == "compare" {
+		return bench.CompareSteps(os.Stdout, args[1])
+	}
 	file := os.Getenv("DATASET_FILE")
 	if len(args) == 0 || file == "" {
 		fmt.Fprint(os.Stderr, usage)
