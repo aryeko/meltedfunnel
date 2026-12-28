@@ -1,0 +1,9 @@
+<!-- Both servers know the two shards. See load.sh. -->
+<clickhouse>
+    <remote_servers>
+        <halves>
+            <shard><replica><host>clickhouse</host><port>9000</port><user>meltedfunnel</user><password>meltedfunnel</password></replica></shard>
+            <shard><replica><host>clickhouse-2</host><port>9000</port><user>meltedfunnel</user><password>meltedfunnel</password></replica></shard>
+        </halves>
+    </remote_servers>
+</clickhouse>
