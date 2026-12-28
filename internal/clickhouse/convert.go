@@ -21,18 +21,6 @@ var ErrConverting = errors.New("events of an older version are still being conve
 // events once got stuck until ClickHouse gave up after 5 minutes.
 const maxConvertEvents = 1_000_000
 
-// EventKey tells events apart.
-type EventKey struct {
-	project int64
-	uuid    [16]byte
-	micros  int64
-}
-
-// KeyOf returns the key of an event.
-func KeyOf(e *postgres.Event) EventKey {
-	return EventKey{e.ProjectID, e.UUID, e.Timestamp.UnixMicro()}
-}
-
 // HasOldEvents reports whether the table of an older version is there. Servers that hold copies
 // never have it, because createCopies refuses it.
 func (s *Store) HasOldEvents(ctx context.Context) (bool, error) {
@@ -42,6 +30,19 @@ func (s *Store) HasOldEvents(ctx context.Context) (bool, error) {
 	var tables uint64
 	err := s.nodes[0].conn.QueryRow(ctx, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'events'").Scan(&tables)
 	return tables > 0, err
+}
+
+// InsertOld is Insert for the table of an older version. It completes a batch that this
+// version started, because only the old table knows its token.
+func (s *Store) InsertOld(ctx context.Context, token string, read func(func(*postgres.Event) error) error) (events uint64, err error) {
+	return s.insert(ctx, "events", clickhouse.Settings{"insert_deduplication_token": token}, read,
+		func(object []byte) (any, error) { return object, nil })
+}
+
+// CountOld is Count for the table of an older version.
+func (s *Store) CountOld(ctx context.Context) (n uint64, err error) {
+	err = s.nodes[0].conn.QueryRow(ctx, "SELECT count() FROM events").Scan(&n)
+	return n, err
 }
 
 // checkConverted returns ErrConverting while old events are left. It asks ClickHouse until
@@ -61,11 +62,10 @@ func (s *Store) checkConverted(ctx context.Context) error {
 	return nil
 }
 
-// Convert moves all events from the old table to the new one, except those that skip
-// returns true for, which are deleted. It goes month by month, and an old month is dropped
-// only once the new table has it. So it can be stopped at any time and called again. Nothing
-// else may write to the new table before it ends.
-func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) error {
+// Convert moves all events from the old table to the new one. It goes month by month, and an
+// old month is dropped only once the new table has it. So it can be stopped at any time and
+// called again. Nothing else may write to either table before it ends.
+func (s *Store) Convert(ctx context.Context) error {
 	months, err := collect(ctx, s.nodes[0].conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
 		`SELECT DISTINCT partition_id FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'events' ORDER BY partition_id`)
@@ -86,7 +86,7 @@ func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) er
 	}
 	for i, month := range months {
 		slog.Info("converting events to a faster format", "month", month, "number", i+1, "of", len(months))
-		if err := s.convertMonth(ctx, month, skip); err != nil {
+		if err := s.convertMonth(ctx, month); err != nil {
 			return fmt.Errorf("month %s: %w", month, err)
 		}
 	}
@@ -103,7 +103,7 @@ func (s *Store) Convert(ctx context.Context, skip func(*postgres.Event) bool) er
 	return nil
 }
 
-func (s *Store) convertMonth(ctx context.Context, month string, skip func(*postgres.Event) bool) error {
+func (s *Store) convertMonth(ctx context.Context, month string) error {
 	// An attempt that was stopped can have left a part of the month.
 	if err := s.nodes[0].conn.Exec(ctx, "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
 		return err
@@ -116,8 +116,9 @@ func (s *Store) convertMonth(ctx context.Context, month string, skip func(*postg
 	defer rows.Close()
 	var e postgres.Event
 	var project, inserted uint64
+	var split splitter
 	for more := true; more; {
-		n, err := s.insert(ctx, clickhouse.Settings{"insert_deduplicate": 0}, func(add func(*postgres.Event) error) error {
+		n, err := s.insert(ctx, "events_v2", clickhouse.Settings{"insert_deduplicate": 0}, func(add func(*postgres.Event) error) error {
 			for range maxConvertEvents {
 				if more = rows.Next(); !more {
 					return rows.Err()
@@ -126,15 +127,12 @@ func (s *Store) convertMonth(ctx context.Context, month string, skip func(*postg
 					return err
 				}
 				e.ProjectID = int64(project)
-				if skip(&e) {
-					continue
-				}
 				if err := add(&e); err != nil {
 					return err
 				}
 			}
 			return nil
-		})
+		}, split.column)
 		if err != nil {
 			return err
 		}

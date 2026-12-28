@@ -199,7 +199,8 @@ Picked by Claude and easy to change:
 
 ## Predictions
 
-Arye answers before the first run. A guess is enough, and “no idea” is fine too. Claude’s own guesses follow only after that.
+Arye chose on December 28, 2026 to skip the predictions for this step and see the results directly.
+The questions stay as a list of what the runs should answer.
 
 | # | Question | Arye | Measured |
 | --- | --- | --- | --- |

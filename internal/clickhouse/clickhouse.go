@@ -154,10 +154,12 @@ func (s *Store) Count(ctx context.Context) (n uint64, err error) {
 // missing is stored. That needs read to give the same events in the same order. When it
 // returns, every copy that is up has them.
 func (s *Store) Insert(ctx context.Context, token string, read func(func(*postgres.Event) error) error) (events uint64, err error) {
-	return s.insert(ctx, clickhouse.Settings{"insert_deduplication_token": token}, read)
+	var split splitter
+	return s.insert(ctx, "events_v2", clickhouse.Settings{"insert_deduplication_token": token}, read, split.column)
 }
 
-func (s *Store) insert(ctx context.Context, settings clickhouse.Settings, read func(func(*postgres.Event) error) error) (events uint64, err error) {
+// insert stores events in a table, with what properties makes of the JSON text of each event.
+func (s *Store) insert(ctx context.Context, table string, settings clickhouse.Settings, read func(func(*postgres.Event) error) error, properties func([]byte) (any, error)) (events uint64, err error) {
 	n, copies, err := s.writer(ctx)
 	if err != nil {
 		return 0, err
@@ -170,21 +172,20 @@ func (s *Store) insert(ctx context.Context, settings clickhouse.Settings, read f
 	// Wrong clocks can spread one batch over all 192 months.
 	settings["max_partitions_per_insert_block"] = 0
 	batch, err := n.conn.PrepareBatch(clickhouse.Context(ctx, clickhouse.WithSettings(settings)),
-		"INSERT INTO events_v2 (project_id, event, timestamp, received_at, uuid, distinct_id, properties)")
+		"INSERT INTO "+table+" (project_id, event, timestamp, received_at, uuid, distinct_id, properties)")
 	if err != nil {
 		return 0, err
 	}
 	defer batch.Close() // does nothing after Send
 	bytes := 0
-	var split splitter
 	err = read(func(e *postgres.Event) error {
 		events++
 		bytes += len(e.Properties)
-		properties, err := split.properties(e.Properties)
+		column, err := properties(e.Properties)
 		if err != nil {
 			return fmt.Errorf("properties of event %s: %w", e.UUID, err)
 		}
-		if err := batch.Append(uint64(e.ProjectID), e.Name, e.Timestamp, e.ReceivedAt, uuid.UUID(e.UUID), e.DistinctID, properties); err != nil {
+		if err := batch.Append(uint64(e.ProjectID), e.Name, e.Timestamp, e.ReceivedAt, uuid.UUID(e.UUID), e.DistinctID, column); err != nil {
 			return err
 		}
 		if batch.Rows() < maxBlockEvents && bytes < maxBlockBytes {

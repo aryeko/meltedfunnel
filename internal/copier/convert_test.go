@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	driver "github.com/ClickHouse/clickhouse-go/v2"
+
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
@@ -19,8 +21,8 @@ import (
 //go:embed testdata/events_before_split.sql
 var oldTable string
 
-// An older version stored events in ClickHouse, and stopped after a part of a batch. The
-// conversion of its table is cut off in its second month and starts again.
+// An older version stored events in ClickHouse, and stopped after a part of a batch. A first
+// attempt to convert its table was cut off in the middle of a month.
 func TestConvertsOldEvents(t *testing.T) {
 	d := open(t, postgrestest.NewDatabase(t))
 	servers, err := clickhouse.Servers(clickhousetest.NewDatabase(t))
@@ -42,20 +44,22 @@ func TestConvertsOldEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// store copies one batch as the older version did, but at most this many events.
-	store := func(most int) (b *postgres.Batch, stored uint64) {
+	// store copies the events before a time from one batch, as the older version did.
+	store := func(until time.Time) (b *postgres.Batch, stored uint64) {
 		t.Helper()
 		d.waitUntilReady(t)
 		b, _, err := source.NextNew(t.Context())
 		if err != nil || b == nil {
 			t.Fatalf("batch %v, %v", b, err)
 		}
-		batch, err := old.PrepareBatch(t.Context(), "INSERT INTO events (project_id, event, timestamp, received_at, uuid, distinct_id, properties)")
+		ctx := driver.Context(t.Context(), driver.WithSettings(driver.Settings{"insert_deduplication_token": b.Token,
+			"async_insert": 0, "max_insert_threads": 1, "min_insert_block_size_rows": 1 << 20, "min_insert_block_size_bytes": 256 << 20}))
+		batch, err := old.PrepareBatch(ctx, "INSERT INTO events (project_id, event, timestamp, received_at, uuid, distinct_id, properties)")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := source.Read(t.Context(), b, func(e *postgres.Event) error {
-			if int(stored) == most {
+			if !e.Timestamp.Before(until) {
 				return nil
 			}
 			stored++
@@ -70,39 +74,34 @@ func TestConvertsOldEvents(t *testing.T) {
 	}
 	finished := events(1000, september.AddDate(0, 0, -30), 90*24*time.Hour) // four months
 	finished[0].Properties = []byte(`{"plan": "Team", "price": 5.0, "seats": {"b": [1, 2.50], "a": 12345678901234567890123}}`)
-	d.insert(t, finished)
-	b, n := store(1 << 30)
+	// ClickHouse stores the same time for both of these, because it has none before 1900.
+	early := events(2, time.Date(1800, 1, 1, 0, 0, 0, 0, time.UTC), 50*365*24*time.Hour)
+	early[1].ProjectID, early[1].UUID = early[0].ProjectID, early[0].UUID
+	d.insert(t, append(finished, early[0]))
+	b, n := store(september.AddDate(1, 0, 0))
 	if _, err := source.Finish(t.Context(), b, n); err != nil {
 		t.Fatal(err)
 	}
-	unfinished := map[clickhouse.EventKey]bool{}
-	batch := events(300, september, 21*24*time.Hour)
-	for _, e := range batch {
-		unfinished[clickhouse.KeyOf(e)] = true
+	d.insert(t, append(events(300, september, 21*24*time.Hour), early[1]))
+	// Months are stored separately, so August can be there without September.
+	if _, n := store(september.AddDate(0, 0, 1)); n < 2 || n > 100 {
+		t.Fatalf("%d events of the unfinished batch are stored, want a part", n)
 	}
-	d.insert(t, batch)
-	store(120)
 	source.Close(t.Context())
 
 	if err := d.to.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	cutOff := errors.New("cut off")
-	func() {
-		defer func() {
-			if r := recover(); r != cutOff {
-				t.Fatalf("the conversion ended with %v before it was cut off", r)
+	if _, err := d.to.Insert(t.Context(), "cut off", func(add func(*postgres.Event) error) error {
+		for _, e := range finished[500:510] {
+			if err := add(e); err != nil {
+				return err
 			}
-		}()
-		seen := 0
-		err := d.to.Convert(t.Context(), func(e *postgres.Event) bool {
-			if seen++; seen == 400 {
-				panic(cutOff)
-			}
-			return unfinished[clickhouse.KeyOf(e)]
-		})
-		t.Errorf("the conversion was not cut off: %v", err)
-	}()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	from, to := september.AddDate(0, 0, -35), september.AddDate(0, 0, 70)
 	if _, err := d.to.EventsPerDay(t.Context(), 1, "view", from, to, nil); !errors.Is(err, clickhouse.ErrConverting) {
 		t.Errorf("a query during the conversion got %v", err)
@@ -111,7 +110,7 @@ func TestConvertsOldEvents(t *testing.T) {
 	d.insert(t, events(50, september, time.Hour))
 	defer d.start(t)()
 	d.waitUntilCopied(t)
-	d.expectSame(t, 1350)
+	d.expectSame(t, 1352)
 	if old, err := d.to.HasOldEvents(t.Context()); err != nil || old {
 		t.Errorf("the old table is still there (%v)", err)
 	}
@@ -123,7 +122,7 @@ func TestConvertsOldEvents(t *testing.T) {
 		t.Errorf("settings of the conversion are left: %s", settings)
 	}
 
-	want := map[string]string{}
+	want := map[string]int{} // how many events have an ID and properties
 	rows, err := d.db.Query(t.Context(), `SELECT uuid::text, properties::text FROM events`)
 	if err != nil {
 		t.Fatal(err)
@@ -133,25 +132,23 @@ func TestConvertsOldEvents(t *testing.T) {
 		if err := rows.Scan(&id, &properties); err != nil {
 			t.Fatal(err)
 		}
-		want[id] = properties
+		want[id+properties]++
 	}
 	if rows.Err() != nil {
 		t.Fatal(rows.Err())
 	}
 	for project := range int64(3) {
-		all, err := d.to.Timeline(t.Context(), project+1, clickhouse.Timeline{After: from, Before: to, Limit: 2000})
+		all, err := d.to.Timeline(t.Context(), project+1, clickhouse.Timeline{Before: to, Limit: 2000})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range all {
-			if id := e.UUID.String(); want[id] != string(e.Properties) {
-				t.Errorf("event %s has properties %s, want %s", id, e.Properties, want[id])
-			} else {
-				delete(want, id)
-			}
+			want[e.UUID.String()+string(e.Properties)]--
 		}
 	}
-	if len(want) > 0 {
-		t.Errorf("%d events are missing", len(want))
+	for event, n := range want {
+		if n != 0 {
+			t.Errorf("%d more in Postgres than in ClickHouse: %s", n, event)
+		}
 	}
 }
