@@ -11,7 +11,7 @@ measurement showed why. The code, benchmark and results of every step are here, 
   <img alt="A board: people by signup week as a city of blocks, with a funnel, signups per week and countries below" src="docs/images/dashboard-light.png">
 </picture>
 
-**[Try it](#try-it)** · **[Replay the steps](docs/lab.md)** · **[Results](docs/results.md)** · **[API](docs/api.md)** · **[All docs](docs/README.md)**
+**[Website](https://aryeko.github.io/meltedfunnel/)** · **[Try it](#try-it)** · **[Replay the steps](docs/lab.md)** · **[Results](docs/results.md)** · **[API](docs/api.md)** · **[All docs](docs/README.md)**
 
 ## Try it
 
