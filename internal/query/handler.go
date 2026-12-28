@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,9 +30,9 @@ const (
 
 // store answers the questions that Postgres can answer too.
 type store interface {
-	EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time) ([]postgres.Bucket, error)
-	UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time) ([]postgres.Bucket, error)
-	TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, limit int) ([]postgres.ValueCount, error)
+	EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time, filters []clickhouse.Filter) ([]postgres.Bucket, error)
+	UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time, filters []clickhouse.Filter) ([]postgres.Bucket, error)
+	TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, filters []clickhouse.Filter, limit int) ([]postgres.ValueCount, error)
 	UserTimeline(ctx context.Context, projectID int64, distinctID string, after, before time.Time, limit int) ([]postgres.Event, error)
 }
 
@@ -55,16 +56,8 @@ func NewHandler(ctx context.Context, pg *postgres.Store, events *clickhouse.Stor
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	projectID, ok := h.projects[sha256.Sum256([]byte(key))]
+	projectID, ok := h.authorize(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "authentication_error", "authentication_failed",
-			"Authorization must be Bearer <read key>")
-		return
-	}
-	if r.PathValue("project_id") != strconv.FormatInt(projectID, 10) {
-		writeError(w, http.StatusForbidden, "authentication_error", "permission_denied",
-			"the read key is for another project")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
@@ -78,22 +71,48 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation_error", "invalid_input", err.Error())
 		return
 	}
+	h.answer(w, r, func(ctx context.Context) (any, error) {
+		switch q := parsed.(type) {
+		case trend:
+			return h.trend(ctx, projectID, q)
+		case timeline:
+			return h.timeline(ctx, projectID, q)
+		case funnel:
+			return h.funnel(ctx, projectID, q)
+		case retention:
+			return h.retention(ctx, projectID, q)
+		}
+		return nil, fmt.Errorf("no answer for a %T", parsed)
+	})
+}
 
+// authorize returns the project in the path if the read key belongs to it. If not, it
+// writes an error and returns false.
+func (h *Handler) authorize(w http.ResponseWriter, r *http.Request) (projectID int64, ok bool) {
+	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	projectID, ok = h.projects[sha256.Sum256([]byte(key))]
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication_error", "authentication_failed",
+			"Authorization must be Bearer <read key>")
+		return 0, false
+	}
+	if r.PathValue("project_id") != strconv.FormatInt(projectID, 10) {
+		writeError(w, http.StatusForbidden, "authentication_error", "permission_denied",
+			"the read key is for another project")
+		return 0, false
+	}
+	return projectID, true
+}
+
+// answer runs a query when it is its turn, and writes the response or an error.
+func (h *Handler) answer(w http.ResponseWriter, r *http.Request, query func(context.Context) (any, error)) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	var response any
+	var err error
 	select {
 	case h.running <- struct{}{}:
-		switch q := parsed.(type) {
-		case trend:
-			response, err = h.trend(ctx, projectID, q)
-		case timeline:
-			response, err = h.timeline(ctx, projectID, q)
-		case funnel:
-			response, err = h.funnel(ctx, projectID, q)
-		case retention:
-			response, err = h.retention(ctx, projectID, q)
-		}
+		response, err = query(ctx)
 		<-h.running
 	case <-ctx.Done():
 		err = ctx.Err()
@@ -123,9 +142,33 @@ var errUpgrading = errors.New("events from before the upgrade are still being co
 
 func (h *Handler) store() store {
 	if h.postgres.Answering() {
-		return h.postgres
+		return beforeUpgrade{h.postgres}
 	}
 	return h.events
+}
+
+// beforeUpgrade is Postgres while it answers. It only has totals, which no filter can use.
+type beforeUpgrade struct{ *postgres.Store }
+
+func (s beforeUpgrade) EventsPerDay(ctx context.Context, projectID int64, event string, from, to time.Time, filters []clickhouse.Filter) ([]postgres.Bucket, error) {
+	if len(filters) > 0 {
+		return nil, errUpgrading
+	}
+	return s.Store.EventsPerDay(ctx, projectID, event, from, to)
+}
+
+func (s beforeUpgrade) UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time, filters []clickhouse.Filter) ([]postgres.Bucket, error) {
+	if len(filters) > 0 {
+		return nil, errUpgrading
+	}
+	return s.Store.UsersPerWeek(ctx, projectID, from, to)
+}
+
+func (s beforeUpgrade) TopValues(ctx context.Context, projectID int64, event, property string, from, to time.Time, filters []clickhouse.Filter, limit int) ([]postgres.ValueCount, error) {
+	if len(filters) > 0 {
+		return nil, errUpgrading
+	}
+	return s.Store.TopValues(ctx, projectID, event, property, from, to, limit)
 }
 
 type trendResponse struct {
@@ -156,12 +199,12 @@ func (h *Handler) trend(ctx context.Context, projectID int64, q trend) (trendRes
 		return h.breakdown(ctx, projectID, q)
 	}
 	if q.users {
-		buckets, err := h.store().UsersPerWeek(ctx, projectID, q.from, q.to)
+		buckets, err := h.store().UsersPerWeek(ctx, projectID, q.from, q.to, q.filters)
 		daysSinceMonday := (int(q.from.Weekday()) + 6) % 7
 		s := fill("All events", buckets, q.from.AddDate(0, 0, -daysSinceMonday), q.to, 7)
 		return trendResponse{Results: []any{s}}, err
 	}
-	buckets, err := h.store().EventsPerDay(ctx, projectID, q.event, q.from, q.to)
+	buckets, err := h.store().EventsPerDay(ctx, projectID, q.event, q.from, q.to, q.filters)
 	return trendResponse{Results: []any{fill(q.event, buckets, q.from, q.to, 1)}}, err
 }
 
@@ -183,7 +226,7 @@ func fill(label string, buckets []postgres.Bucket, from, to time.Time, stepDays 
 
 func (h *Handler) breakdown(ctx context.Context, projectID int64, q trend) (trendResponse, error) {
 	// One extra row shows whether there are more.
-	values, err := h.store().TopValues(ctx, projectID, q.event, q.property, q.from, q.to, q.limit+1)
+	values, err := h.store().TopValues(ctx, projectID, q.event, q.property, q.from, q.to, q.filters, q.limit+1)
 	response := trendResponse{Results: []any{}, HasMore: len(values) > q.limit}
 	for _, v := range values[:min(len(values), q.limit)] {
 		response.Results = append(response.Results,
@@ -244,7 +287,7 @@ func (h *Handler) funnel(ctx context.Context, projectID int64, q funnel) (funnel
 	if h.postgres.Answering() {
 		return funnelResponse{}, errUpgrading
 	}
-	reached, err := h.events.Funnel(ctx, projectID, q.steps, q.window, q.from, q.to)
+	reached, err := h.events.Funnel(ctx, projectID, q.steps, q.window, q.from, q.to, q.filters)
 	response := funnelResponse{}
 	for i, people := range reached {
 		response.Results = append(response.Results,
@@ -274,7 +317,7 @@ func (h *Handler) retention(ctx context.Context, projectID int64, q retention) (
 	if h.postgres.Answering() {
 		return retentionResponse{}, errUpgrading
 	}
-	table, err := h.events.Retention(ctx, projectID, q.event, q.from, q.to)
+	table, err := h.events.Retention(ctx, projectID, q.event, q.from, q.to, q.filters)
 	response := retentionResponse{}
 	for i, counts := range table {
 		c := cohort{Label: week(i), Date: q.from.AddDate(0, 0, 7*i)}

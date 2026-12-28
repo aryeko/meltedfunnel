@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -137,6 +138,8 @@ func handler(t *testing.T, store *postgres.Store, columns *clickhouse.Store) htt
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, h)
+	mux.HandleFunc("GET "+query.EventDefinitionsPath, h.EventDefinitions)
+	mux.HandleFunc("GET "+query.PropertyDefinitionsPath, h.PropertyDefinitions)
 	return mux
 }
 
@@ -240,7 +243,7 @@ func TestUnusualValues(t *testing.T) {
 	}
 
 	from, to := at.Truncate(24*time.Hour), at.Truncate(24*time.Hour).AddDate(0, 0, 1)
-	values, err := columns.TopValues(t.Context(), 1, name, "a.b'c", from, to, 10)
+	values, err := columns.TopValues(t.Context(), 1, name, "a.b'c", from, to, nil, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,6 +252,16 @@ func TestUnusualValues(t *testing.T) {
 	if !reflect.DeepEqual(values, want) {
 		t.Errorf("got  %+v\nwant %+v", values, want)
 	}
+	// A filter finds each value as the breakdown shows it.
+	for _, v := range want[1:] {
+		for not, n := range map[bool]int64{false: 1, true: 6} {
+			filter := []clickhouse.Filter{{Property: "a.b'c", Value: v.Value, Not: not}}
+			days, err := columns.EventsPerDay(t.Context(), 1, name, from, to, filter)
+			if err != nil || len(days) != 1 || days[0].Count != n {
+				t.Errorf("%+v matches %+v, want %d (%v)", filter, days, n, err)
+			}
+		}
+	}
 	timeline, err := columns.UserTimeline(t.Context(), 1, who, from, to, 100)
 	if err != nil || len(timeline) != 7 {
 		t.Errorf("%d events of %q, want 7 (%v)", len(timeline), who, err)
@@ -256,6 +269,112 @@ func TestUnusualValues(t *testing.T) {
 	far, err := columns.UserTimeline(t.Context(), 1, "far", time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), 100)
 	if err != nil || len(far) != 2 || !far[0].Timestamp.Equal(postgres.LastTime) || !far[1].Timestamp.Equal(postgres.FirstTime) {
 		t.Errorf("far events: %+v, %v", far, err)
+	}
+}
+
+// where returns the filters for one or more operators and values of country.
+func where(conditions ...string) string {
+	var filters []string
+	for i := 0; i < len(conditions); i += 2 {
+		filters = append(filters, fmt.Sprintf(`{"key":"country","type":"event","operator":%q,"value":%q}`, conditions[i], conditions[i+1]))
+	}
+	return `"properties":[` + strings.Join(filters, ",") + `]`
+}
+
+func TestFilters(t *testing.T) {
+	h := setup(t)
+	trend := func(filter string, count int, data string) {
+		t.Helper()
+		expect(t, h, trends("2026-10-04", "2026-10-08", views+","+filter), fmt.Sprintf(`{"hasMore":false,"results":[{"label":"view","count":%d,
+			"days":["2026-10-04","2026-10-05","2026-10-06","2026-10-07","2026-10-08"],"data":%s}]}`, count, data))
+	}
+	trend(where(), 7, `[2,2,0,2,1]`)
+	trend(where("exact", "US"), 2, `[1,1,0,0,0]`)
+	// Events without a country, or with an empty one, are not from the US.
+	trend(where("is_not", "US"), 5, `[1,1,0,2,1]`)
+	trend(where("is_not", "US", "is_not", "IL"), 3, `[0,0,0,2,1]`)
+	trend(where("exact", "US", "exact", "IL"), 0, `[0,0,0,0,0]`)
+
+	expect(t, h, trends("2026-10-04", "2026-10-21", users+","+where("exact", "IL")), `{"hasMore":false,"results":[{"label":"All events","count":3,
+		"days":["2026-09-28","2026-10-05","2026-10-12","2026-10-19"],"data":[1,1,0,1]}]}`)
+
+	row := func(value string, n int) string {
+		return fmt.Sprintf(`{"label":%q,"breakdown_value":%q,"aggregated_value":%d,"count":0,"data":[],"days":[]}`, value, value, n)
+	}
+	expect(t, h, trends("2026-10-04", "2026-10-09", fmt.Sprintf(country, 10)+","+where("is_not", "US")),
+		`{"hasMore":false,"results":[`+row(postgres.NoValue, 3)+`,`+row("IL", 2)+`,`+row("FR", 1)+`]}`)
+
+	// Every step must match. Only Bob signs up in time, and he does both in France.
+	funnel := func(filter string, viewed, signedUp int) {
+		t.Helper()
+		body := trends("2026-10-01", "2026-10-31", `"series":[{"kind":"EventsNode","event":"view"},{"kind":"EventsNode","event":"signup"}],`+filter)
+		expect(t, h, strings.Replace(body, "TrendsQuery", "FunnelsQuery", 1), fmt.Sprintf(`{"results":[
+			{"action_id":"view","name":"view","order":0,"count":%d,"type":"events"},
+			{"action_id":"signup","name":"signup","order":1,"count":%d,"type":"events"}]}`, viewed, signedUp))
+	}
+	funnel(where(), 3, 1)
+	funnel(where("exact", "FR"), 1, 1)
+	funnel(where("exact", "US"), 2, 0)
+
+	// Ann signs up in the last week, in Israel. Bob does in the first, in France.
+	expect(t, h, `{"query":{"kind":"RetentionQuery","dateRange":{"date_from":"2026-10-05","date_to":"2026-10-25"},"retentionFilter":
+		{"period":"Week","retentionType":"retention_first_ever_occurrence","targetEntity":{"id":"signup","type":"events"},
+		"returningEntity":{"id":null,"type":"events"}},`+where("exact", "IL")+`}}`, `{"results":[
+		{"label":"Week 0","date":"2026-10-05T00:00:00Z","values":[{"label":"Week 0","count":0},{"label":"Week 1","count":0},{"label":"Week 2","count":0}]},
+		{"label":"Week 1","date":"2026-10-12T00:00:00Z","values":[{"label":"Week 0","count":0},{"label":"Week 1","count":0}]},
+		{"label":"Week 2","date":"2026-10-19T00:00:00Z","values":[{"label":"Week 0","count":1}]}]}`)
+}
+
+func get(t *testing.T, h http.Handler, project, path string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(t.Context(), "GET", "/api/projects/"+project+path, nil)
+	r.Header.Set("Authorization", "Bearer key_1")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestDefinitions(t *testing.T) {
+	h := setup(t)
+	for path, want := range map[string]string{
+		"/event_definitions/":    "view signup",
+		"/property_definitions/": "country plan",
+		"/property_definitions/?event_names=" + url.QueryEscape(`["view"]`):          "country",
+		"/property_definitions/?event_names=" + url.QueryEscape(`["it's","signup"]`): "country plan",
+		"/property_definitions/?event_names=" + url.QueryEscape(`["none"]`):          "",
+	} {
+		w := get(t, h, "1", path)
+		var got struct {
+			Count   int `json:"count"`
+			Results []struct {
+				Name     string     `json:"name"`
+				LastSeen *time.Time `json:"last_seen_at"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s, %v", path, w.Code, w.Body, err)
+		}
+		var names []string
+		for _, r := range got.Results {
+			names = append(names, r.Name)
+			if path == "/event_definitions/" && (r.LastSeen == nil || time.Since(*r.LastSeen).Abs() > time.Hour) {
+				t.Errorf("%s was last seen at %v, want about now", r.Name, r.LastSeen)
+			}
+		}
+		if strings.Join(names, " ") != want || got.Count != len(names) {
+			t.Errorf("%s: %s, want %s", path, w.Body, want)
+		}
+	}
+	for path, want := range map[string]string{
+		"/event_definitions/?search=a":         "search is not supported",
+		"/property_definitions/?limit=1":       "limit is not supported",
+		"/property_definitions/?event_names=a": "event_names must be",
+	} {
+		if w := get(t, h, "1", path); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if w := get(t, h, "2", "/event_definitions/"); w.Code != http.StatusForbidden {
+		t.Errorf("another project: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -340,6 +459,12 @@ func TestRejects(t *testing.T) {
 		{"retention type", "", "", strings.Replace(retention, "first_ever_occurrence", "recurring", 1), 400, "invalid_input", "retentionType"},
 		{"no first event", "", "", strings.Replace(retention, `"signup"`, "null", 1), 400, "invalid_input", "targetEntity"},
 		{"one returning event", "", "", strings.Replace(retention, "null", `"view"`, 1), 400, "invalid_input", "returningEntity"},
+		{"filter operator", "", "", trends("2026-10-04", "2026-10-08", views+","+where("icontains", "U")), 400, "invalid_input", "exact or is_not"},
+		{"filter without a value", "", "", trends("2026-10-04", "2026-10-08", views+","+where("exact", "")), 400, "invalid_input", "a key and a value"},
+		{"person filter", "", "", trends("2026-10-04", "2026-10-08", views+","+strings.Replace(where("exact", "US"), `"event"`, `"person"`, 1)), 400, "invalid_input", "type event"},
+		{"filter with a list", "", "", trends("2026-10-04", "2026-10-08", views+`,"properties":[{"key":"country","type":"event","operator":"exact","value":["US"]}]`), 400, "invalid_input", "properties.0.value has the wrong type"},
+		{"funnel filter", "", "", asFunnel(trends("2026-10-04", "2026-10-08", `"series":[`+view+","+view+`],`+where("gt", "1"))), 400, "invalid_input", "exact or is_not"},
+		{"retention filter", "", "", strings.Replace(retention, `"dateRange"`, where("gt", "1")+`,"dateRange"`, 1), 400, "invalid_input", "exact or is_not"},
 		{"no whole week", "", "", strings.Replace(retention, "2026-10-11", "2026-10-10", 1), 400, "invalid_input", "Sunday"},
 	}
 	for _, tt := range tests {
@@ -559,12 +684,20 @@ func TestPeople(t *testing.T) {
 // While Postgres still answers, it cannot answer these.
 func TestWaitsForTheUpgrade(t *testing.T) {
 	h, _ := setupOld(t)
+	for _, path := range []string{"/event_definitions/", "/property_definitions/"} {
+		if w := get(t, h, "1", path); w.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
 	for _, body := range []string{
 		`{"query":{"kind":"FunnelsQuery","dateRange":{"date_from":"2026-10-01","date_to":"2026-10-31"},
 			"series":[{"kind":"EventsNode","event":"view"},{"kind":"EventsNode","event":"signup"}]}}`,
 		`{"query":{"kind":"RetentionQuery","dateRange":{"date_from":"2026-10-05","date_to":"2026-10-11"},"retentionFilter":
 			{"period":"Week","retentionType":"retention_first_ever_occurrence","targetEntity":{"id":"signup","type":"events"},
 			"returningEntity":{"id":null,"type":"events"}}}}`,
+		trends("2026-10-04", "2026-10-08", views+","+where("exact", "US")),
+		trends("2026-10-04", "2026-10-21", users+","+where("exact", "US")),
+		trends("2026-10-04", "2026-10-08", fmt.Sprintf(country, 10)+","+where("exact", "US")),
 		`{"query":{"kind":"EventsQuery","select":["event"],"personId":"bob","after":"2026-10-01T00:00:00Z","before":"2026-11-01T00:00:00Z"}}`,
 	} {
 		w := post(t.Context(), h, "1", "Bearer key_1", body)

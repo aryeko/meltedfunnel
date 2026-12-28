@@ -136,7 +136,34 @@ curl http://localhost:8000/api/projects/1/query/ \
   }}'
 ```
 
+Trends, breakdowns, funnels and retention accept filters on event properties. Add them next
+to `kind`:
+
+```json
+"properties": [
+  {"key": "country", "type": "event", "operator": "exact", "value": "DE"},
+  {"key": "browser", "type": "event", "operator": "is_not", "value": "Safari"}
+]
+```
+
+All filters must match. They pick events, not people: in a funnel, the event of every step has
+to match. `is_not` also keeps events that don't have the property. Values are compared as
+text, so write a number as `"7"`.
+
 Days and weeks are in UTC, and weeks start on Monday.
+
+To see which events and properties a project has, the most common first:
+
+```bash
+curl http://localhost:8000/api/projects/1/event_definitions/ \
+  -H 'Authorization: Bearer mf_dev_read_key'
+curl -G http://localhost:8000/api/projects/1/property_definitions/ \
+  -H 'Authorization: Bearer mf_dev_read_key' \
+  --data-urlencode 'event_names=["signed_up"]'
+```
+
+Without `event_names`, the second one returns the properties of all events. Both return at most
+1,000 names.
 
 ## One person, several IDs
 
@@ -186,7 +213,7 @@ projects, users and event names have most of the events. The same `SEED` and `EV
 always give the same events.
 
 It then waits until ClickHouse has them all, checks that both databases hold the same
-events, and runs 540 queries over HTTP and compares each answer with one worked out while
+events, and runs 1,020 queries over HTTP and compares each answer with one worked out while
 generating, without SQL. `make verify` repeats these checks,
 but a later `make up` lets Postgres drop these old events, unless you set `KEEP_WEEKS=0`.
 

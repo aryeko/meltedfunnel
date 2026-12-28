@@ -19,31 +19,34 @@ const MaxFunnelSteps = 10
 // windowFunnel takes only whole numbers that are not negative.
 const funnelTimeSQL = `toUInt64(toUnixTimestamp64Micro(timestamp) + 2208988800000000)`
 
-// FunnelSQL counts people by the last step they reached. It takes the arguments of FunnelArgs.
+// FunnelQuery counts people by the last step they reached.
 //
 // By default, windowFunnel needs little memory, but counts one event as two steps if both
 // have its name. Its mode strict_once does not, but it keeps every combination of a person's
 // events, so a busy person can need gigabytes.
-func FunnelSQL(steps []string, window time.Duration) string {
+func FunnelQuery(projectID int64, steps []string, window time.Duration, from, to time.Time, filters []Filter) Query {
+	args := []any{projectID, day(from), day(to)}
 	conditions, names := make([]string, len(steps)), make([]string, len(steps))
-	for i := range steps {
-		names[i] = fmt.Sprintf("$%d", i+4)
+	for i, step := range steps {
+		args = append(args, step)
+		names[i] = fmt.Sprintf("$%d", len(args))
 		conditions[i] = "event = " + names[i]
 	}
 	list := strings.Join(names, ", ")
-	from := `
+	matching, args := where(filters, args...)
+	source := `
     FROM events` + linkSQL + `
-    WHERE project_id = $1 AND event IN (` + list + `) AND toDate32(timestamp) >= toDate32($2) AND toDate32(timestamp) < toDate32($3)`
+    WHERE project_id = $1 AND event IN (` + list + `) AND toDate32(timestamp) >= toDate32($2) AND toDate32(timestamp) < toDate32($3)` + matching
 	micros, person := funnelTimeSQL, personSQL
 	if len(slices.Compact(slices.Sorted(slices.Values(steps)))) < len(steps) {
 		// Make one row for each step that an event can be, the last step first. An event can
 		// then only follow others. A 16th of a microsecond keeps these rows in order, and is
 		// too short to change which events are inside the window. Two events with the same
 		// timestamp cannot follow each other here, unlike in a funnel without repeated steps.
-		from = `
+		source = `
     FROM (
         SELECT ` + personSQL + ` AS person, ` + funnelTimeSQL + ` AS micros,
-            arrayJoin(arrayFilter((i, name) -> name = event, range(` + fmt.Sprint(len(steps)) + `), [` + list + `])) AS step` + from + `
+            arrayJoin(arrayFilter((i, name) -> name = event, range(` + fmt.Sprint(len(steps)) + `), [` + list + `])) AS step` + source + `
     )`
 		micros, person = "toUInt64(micros * 16 + 15 - step)", "person"
 		window *= 16
@@ -51,33 +54,24 @@ func FunnelSQL(steps []string, window time.Duration) string {
 			conditions[i] = fmt.Sprintf("step = %d", i)
 		}
 	}
-	return fmt.Sprintf(`
+	return Query{fmt.Sprintf(`
 SELECT reached, count() FROM (
     SELECT windowFunnel(%d)(%s, %s) AS reached%s
     GROUP BY %s
-) GROUP BY reached`, window.Microseconds(), micros, strings.Join(conditions, ", "), from, person)
-}
-
-// FunnelArgs are the arguments of FunnelSQL.
-func FunnelArgs(projectID int64, steps []string, from, to time.Time) []any {
-	args := []any{projectID, day(from), day(to)}
-	for _, step := range steps {
-		args = append(args, step)
-	}
-	return args
+) GROUP BY reached`, window.Microseconds(), micros, strings.Join(conditions, ", "), source, person), args}
 }
 
 // Funnel returns how many people reached each step: they did all steps up to it in order,
-// within a time that starts at the first one. Only events with from <= timestamp < to count,
-// which must be midnight in UTC.
-func (s *Store) Funnel(ctx context.Context, projectID int64, steps []string, window time.Duration, from, to time.Time) ([]int64, error) {
+// within a time that starts at the first one. Only events that match all filters count, with
+// from <= timestamp < to, which must be midnight in UTC.
+func (s *Store) Funnel(ctx context.Context, projectID int64, steps []string, window time.Duration, from, to time.Time, filters []Filter) ([]int64, error) {
 	type level struct {
 		step   uint8
 		people uint64
 	}
 	levels, err := ask(ctx, s, metrics.QueryFunnel, func(rows driver.Rows) (l level, err error) {
 		return l, rows.Scan(&l.step, &l.people)
-	}, FunnelSQL(steps, window), FunnelArgs(projectID, steps, from, to)...)
+	}, FunnelQuery(projectID, steps, window, from, to, filters))
 	reached := make([]int64, len(steps))
 	for _, l := range levels {
 		for i := range int(l.step) {
@@ -87,37 +81,36 @@ func (s *Store) Funnel(ctx context.Context, projectID int64, steps []string, win
 	return reached, err
 }
 
-// RetentionSQL counts people by the week they first did an event, and by each later week
+// RetentionQuery counts people by the week they first did an event, and by each later week
 // with any event. A first time before the range must be known too, so it reads this event
 // from all of history.
-const RetentionSQL = `
+func RetentionQuery(projectID int64, event string, from, to time.Time, filters []Filter) Query {
+	matching, args := where(filters, projectID, day(from), day(to), event)
+	return Query{`
 SELECT first_week, week, count() FROM (
     SELECT minIf(` + weekSQL + `, event = $4) AS first_week, groupUniqArray(` + weekSQL + `) AS weeks
     FROM events` + linkSQL + `
-    WHERE project_id = $1 AND toDate32(timestamp) < toDate32($3) AND (event = $4 OR toDate32(timestamp) >= toDate32($2))
+    WHERE project_id = $1 AND toDate32(timestamp) < toDate32($3) AND (event = $4 OR toDate32(timestamp) >= toDate32($2))` + matching + `
     GROUP BY ` + personSQL + `
     HAVING countIf(event = $4) > 0 AND first_week >= toDate32($2)
 ) ARRAY JOIN weeks AS week
 WHERE week >= first_week
-GROUP BY first_week, week`
-
-// RetentionArgs are the arguments of RetentionSQL.
-func RetentionArgs(projectID int64, event string, from, to time.Time) []any {
-	return []any{projectID, day(from), day(to), event}
+GROUP BY first_week, week`, args}
 }
 
 // Retention returns a row for each week from <= week < to, with the people who did an event
 // for the first time ever in that week. The first number of a row counts them, and the next
 // ones those with any event one week later, two weeks later and so on, until to. Both must
-// be Mondays, midnight in UTC.
-func (s *Store) Retention(ctx context.Context, projectID int64, event string, from, to time.Time) ([][]int64, error) {
+// be Mondays, midnight in UTC. Events that do not match all filters count for nothing, so a
+// first time is the first one that matches.
+func (s *Store) Retention(ctx context.Context, projectID int64, event string, from, to time.Time, filters []Filter) ([][]int64, error) {
 	type cell struct {
 		first, week time.Time
 		people      uint64
 	}
 	cells, err := ask(ctx, s, metrics.QueryRetention, func(rows driver.Rows) (c cell, err error) {
 		return c, rows.Scan(&c.first, &c.week, &c.people)
-	}, RetentionSQL, RetentionArgs(projectID, event, from, to)...)
+	}, RetentionQuery(projectID, event, from, to, filters))
 	weeks := func(from, to time.Time) int { return int(to.Sub(from) / (7 * 24 * time.Hour)) }
 	n := weeks(from, to)
 	table := make([][]int64, n)

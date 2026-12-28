@@ -24,7 +24,7 @@ func login(project int64, known, other string, minute int) *postgres.Event {
 // expectPeople fails unless project 1 has this many people, in ClickHouse's answers.
 func (d *databases) expectPeople(t *testing.T, want int64) {
 	t.Helper()
-	weeks, err := d.to.UsersPerWeek(t.Context(), 1, september, september.AddDate(0, 0, 7))
+	weeks, err := d.to.UsersPerWeek(t.Context(), 1, september, september.AddDate(0, 0, 7), nil)
 	if err != nil || len(weeks) != 1 || weeks[0].Count != want {
 		t.Errorf("people in the week: %+v, want %d (%v)", weeks, want, err)
 	}

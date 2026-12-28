@@ -46,6 +46,13 @@ var targets = map[string]string{
 	"funnel_5":        "funnel_5/90d",
 	"funnel_10":       "funnel_10/90d",
 	"retention":       "retention/90d",
+	// The same with a filter: the browser is Chrome.
+	"trend_chrome":        "trend_chrome/90d/" + eventNames[0],
+	"unique_users_chrome": "unique_users_chrome/90d",
+	"breakdown_chrome":    "breakdown_chrome/90d/" + eventNames[0],
+	"browsers_chrome":     "browsers_chrome/90d/" + eventNames[0],
+	"funnel_chrome":       "funnel_chrome/90d",
+	"retention_chrome":    "retention_chrome/90d",
 }
 
 // AllNames returns the names of all queries.
@@ -126,31 +133,29 @@ func (r *Runner) queries(ctx context.Context, names []string, clients, samples i
 func (r *Runner) savePlans(ctx context.Context, names []string) error {
 	project := r.Dataset.Checks[0].Project
 	from, to := firstDay, firstDay.AddDate(0, 0, days)
-	type plan struct {
-		sql  string
-		args []any
+	plans := map[string]clickhouse.Query{
+		"timeline":        clickhouse.UserTimelineQuery(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1),
+		"person_timeline": clickhouse.PersonTimelineQuery(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1),
 	}
-	plans := map[string]plan{
-		"trend":           {clickhouse.EventsPerDaySQL, clickhouse.EventsPerDayArgs(project, eventNames[0], from, to)},
-		"unique_users":    {clickhouse.UsersPerWeekSQL, clickhouse.UsersPerWeekArgs(project, from, to)},
-		"breakdown":       {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "country", from, to, breakdownLimit+1)},
-		browserQuery:      {clickhouse.TopValuesSQL, clickhouse.TopValuesArgs(project, eventNames[0], "browser", from, to, breakdownLimit+1)},
-		"timeline":        {clickhouse.UserTimelineSQL, clickhouse.UserTimelineArgs(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1)},
-		"person_timeline": {clickhouse.PersonTimelineSQL, clickhouse.UserTimelineArgs(project, distinctID(0), from.Add(-time.Second), to, timelineLimit+1)},
-		"retention":       {clickhouse.RetentionSQL, clickhouse.RetentionArgs(project, "signed_up", postgres.WeekOf(from), to)},
-	}
-	for _, f := range newFunnels([projectCount]int{}) {
-		if name, whole := strings.CutSuffix(f.name, "/90d"); whole {
-			var steps []string
-			for _, step := range f.steps {
-				steps = append(steps, eventNames[step])
+	for suffix, filters := range map[string][]clickhouse.Filter{"": nil, chromeSuffix: {{Property: "browser", Value: "Chrome"}}} {
+		plans["trend"+suffix] = clickhouse.EventsPerDayQuery(project, eventNames[0], from, to, filters)
+		plans["unique_users"+suffix] = clickhouse.UsersPerWeekQuery(project, from, to, filters)
+		plans["breakdown"+suffix] = clickhouse.TopValuesQuery(project, eventNames[0], "country", from, to, filters, breakdownLimit+1)
+		plans[browserQuery+suffix] = clickhouse.TopValuesQuery(project, eventNames[0], "browser", from, to, filters, breakdownLimit+1)
+		plans["retention"+suffix] = clickhouse.RetentionQuery(project, "signed_up", postgres.WeekOf(from), to, filters)
+		for _, f := range newFunnels([projectCount]int{}) {
+			if name, whole := strings.CutSuffix(f.name, "/90d"); whole {
+				var steps []string
+				for _, step := range f.steps {
+					steps = append(steps, eventNames[step])
+				}
+				plans[name+suffix] = clickhouse.FunnelQuery(project, steps, funnelWindow, from, to, filters)
 			}
-			plans[name] = plan{clickhouse.FunnelSQL(steps, funnelWindow), clickhouse.FunnelArgs(project, steps, from, to)}
 		}
 	}
 	for _, name := range names {
 		q := plans[name]
-		lines, err := r.columns.Explain(ctx, q.sql, q.args...)
+		lines, err := r.columns.Explain(ctx, q.SQL, q.Args...)
 		if err != nil {
 			return fmt.Errorf("explain %s: %w", name, err)
 		}
