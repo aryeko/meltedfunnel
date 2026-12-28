@@ -1,8 +1,7 @@
 # Dashboard: technical design
 
 The dashboard ships inside the server's binary and asks the same HTTP API as any script, so
-nothing on screen is out of reach for `curl`. It adds no database and no cache. Whether a board
-needs a cache is decided by a benchmark at 100M events, not in advance.
+nothing on screen is out of reach for `curl`. It adds no database.
 
 ```
 Browser (React)                      Scripts                 Apps
@@ -36,6 +35,12 @@ counts at once. This assumes one server, like the rest of v1.0.
 belongs to one board and is stored as its query without dates. It is checked by the parser that
 runs it, so a chart that cannot run cannot be saved. The dates belong to the board, for example
 `-12w`. Only the browser turns them into days, so one place says what "last 12 weeks" means.
+
+**Answers are kept for a minute,** in the server's memory, at most 1,000 of them. If several people
+open a board together, each question runs once and all of them get its answer. It goes on when the
+person who asked first leaves, and stops when nobody waits any more. Errors are not kept, and
+neither are lists of events, because those show whether something just arrived. Each chart says from
+when its answer is, and can be refreshed. This assumes one server too.
 
 **First run.** It needs no query of its own: an empty list of `event_definitions` means that no
 event has arrived.

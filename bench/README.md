@@ -45,7 +45,10 @@ shows what waiting for the disk costs. It can lose acknowledged events in a cras
 is not a setting to keep. `WRITERS` (4) and `MAX_BATCH` (1000) set how many batches are
 written at once and the most events in one. `BATCH_WAIT` (`0s`, no added wait) is how long
 the first event of a batch may wait for others, such as `10ms`. `MAX_QUERIES` (4) is how many
-queries run at once, so that they leave CPU for storing events. `QUERY_MEMORY_MB` (1500) limits the memory of one
+queries run at once, so that they leave CPU for storing events. `QUERY_CACHE` (`0s`, so that
+every question is worked out) is how long the server keeps answers. `board` with
+`QUERY_CACHE=5s` opens each board twice, and waits until the server has forgotten its answers
+before the next one. `QUERY_MEMORY_MB` (1500) limits the memory of one
 query, and 0 sets no limit. `report.json` records all
 of these.
 

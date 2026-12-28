@@ -160,7 +160,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4)
+	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4, 0)
 	mux := http.NewServeMux()
 	mux.Handle("POST "+query.Path, handler)
 	server := httptest.NewServer(mux)

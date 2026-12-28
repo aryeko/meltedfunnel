@@ -32,11 +32,12 @@ type Runner struct {
 	ResultsDir    string
 	Dataset       *Dataset
 	Commit        string
-	Host          string // the machine under test
-	Client        string // where the load comes from
-	Connections   int    // most ingest requests open at once
-	Server        string // settings of the server under test
-	RepeatEvery   int    // every n-th ingest request copies a recent one, or 0 for none
+	Host          string        // the machine under test
+	Client        string        // where the load comes from
+	Connections   int           // most ingest requests open at once
+	Server        string        // settings of the server under test
+	CacheFor      time.Duration // how long the server keeps answers, or 0
+	RepeatEvery   int           // every n-th ingest request copies a recent one, or 0 for none
 
 	id        string
 	dir       string

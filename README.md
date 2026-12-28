@@ -186,6 +186,11 @@ text, so write a number as `"7"`.
 
 Days and weeks are in UTC, and weeks start on Monday.
 
+The answer to a trend, breakdown, funnel or retention is kept in memory for a minute. If
+someone asks the same again, the answer has `"is_cached": true` and `last_refresh`, the time it
+was worked out. Add `"refresh": "force_blocking"` next to `query` for a new one. `QUERY_CACHE`
+sets how long answers are kept, and `0s` turns this off.
+
 To see which events and properties a project has, the most common first:
 
 ```bash

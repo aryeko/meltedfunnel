@@ -68,6 +68,7 @@ func measure(ctx context.Context, file, command string, args []string) error {
 	rate := flags.Int("rate", 0, "events per second for a mixed run, or for a board")
 	clients := flags.String("clients", "", "query clients: one number for a warm run (1), or one for each stage of a mixed run (1,4,16) or a board (1,4)")
 	query := flags.String("query", "", "queries, separated by commas: "+strings.Join(bench.AllNames(), ", "))
+	cache := flags.Duration("cache", 0, "for a board: how long the server keeps answers")
 	flags.Parse(args)
 
 	if *repeatEvery < 0 || *repeatEvery == 1 {
@@ -100,6 +101,7 @@ func measure(ctx context.Context, file, command string, args []string) error {
 		Connections:   *connections,
 		Server:        os.Getenv("SERVER_SETTINGS"),
 		RepeatEvery:   *repeatEvery,
+		CacheFor:      *cache,
 	}
 	var report *bench.Report
 	switch command {

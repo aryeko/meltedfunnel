@@ -125,6 +125,7 @@ function Tile({ project, range, view, insight, chart, stage, onChange }: TilePro
   const menu = <Menu more label={`Options for ${insight.name}`} items={[
     // without the board's filters, or saving there would make them the chart's own
     { label: 'Open in Explore', onSelect: () => go(`/p/${project.id}/explore?${writeExploration({ chart, dates: view.dates, insight: insight.id })}`) },
+    { label: 'Refresh', onSelect: loaded.reload },
     { label: 'Rename', onSelect: () => setAsk('rename') },
     { label: 'Delete', danger: true, onSelect: () => setAsk('delete') },
   ]} />;

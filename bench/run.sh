@@ -36,8 +36,8 @@ export GIT_COMMIT="$(git describe --always --dirty --abbrev=12)"
 export HOST_INFO="$(sh -c "$describe_machine"); Docker $(docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes')"
 # KEEP_WEEKS=0 keeps the benchmark's events, which are months old, in Postgres too, so that
 # both databases can be compared after a run.
-export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s} MAX_QUERIES=${MAX_QUERIES:-4} QUERY_MEMORY_MB=${QUERY_MEMORY_MB:-1500} KEEP_WEEKS=0
-export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT MAX_QUERIES=$MAX_QUERIES QUERY_MEMORY_MB=$QUERY_MEMORY_MB KEEP_WEEKS=$KEEP_WEEKS"
+export POOL_SIZE=${POOL_SIZE:-16} DB_PARAMS=${DB_PARAMS:-} WRITERS=${WRITERS:-4} MAX_BATCH=${MAX_BATCH:-1000} BATCH_WAIT=${BATCH_WAIT:-0s} MAX_QUERIES=${MAX_QUERIES:-4} QUERY_CACHE=${QUERY_CACHE:-0s} QUERY_MEMORY_MB=${QUERY_MEMORY_MB:-1500} KEEP_WEEKS=0
+export SERVER_SETTINGS="POOL_SIZE=$POOL_SIZE DB_PARAMS=$DB_PARAMS WRITERS=$WRITERS MAX_BATCH=$MAX_BATCH BATCH_WAIT=$BATCH_WAIT MAX_QUERIES=$MAX_QUERIES QUERY_CACHE=$QUERY_CACHE QUERY_MEMORY_MB=$QUERY_MEMORY_MB KEEP_WEEKS=$KEEP_WEEKS"
 mkdir -p bench/out
 
 case $CLIENT in
@@ -197,7 +197,7 @@ for ((i = 1; i <= REPEATS; i++)); do
       ;;
     board)
       [[ $read_only == 1 ]] || load
-      measure board -connections "$CONNECTIONS" -rate "${RATE:-0}" -clients "$CLIENTS" -stage "$STAGE"
+      measure board -connections "$CONNECTIONS" -rate "${RATE:-0}" -clients "$CLIENTS" -stage "$STAGE" -cache "$QUERY_CACHE"
       ;;
     outage)
       load

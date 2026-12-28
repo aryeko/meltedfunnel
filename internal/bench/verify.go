@@ -62,6 +62,10 @@ func (c *Check) run(ctx context.Context, serverURL string) (time.Duration, error
 	if err := errors.Join(json.Unmarshal(body, &got), json.Unmarshal(c.Want, &want)); err != nil {
 		return latency, err
 	}
+	if answer, ok := got.(map[string]any); ok { // only answers from the cache have these
+		delete(answer, "is_cached")
+		delete(answer, "last_refresh")
+	}
 	if !reflect.DeepEqual(got, want) {
 		return latency, fmt.Errorf("got %s, want %s", shorten(body), shorten(c.Want))
 	}
