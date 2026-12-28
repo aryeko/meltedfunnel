@@ -80,4 +80,5 @@ If the table already has events, `make load` stops. Add `REPLACE=1` to delete th
 ### Open a pull request
 
 Keep it to one change, say why it's needed, and add a test for a fix. GitHub runs `make check`, `make cover` and
-`make e2e` again. `make cover` is `make test`, and it fails if the tests run less than 80% of the server's code. Contributions are under the [MIT license](LICENSE).
+`make e2e` again. `make cover` is `make test` and `make test-copies`, and it fails if they run less than 80% of
+the server's code. Contributions are under the [MIT license](LICENSE).
