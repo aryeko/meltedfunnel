@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aryeko/meltedfunnel/internal/access"
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/ingest"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
@@ -46,10 +47,11 @@ func setup(t *testing.T) env {
 	if err := store.EnsureProject(ctx, "Test", token, "test_read_key"); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := capture.NewHandler(ctx, store, ingest.NewWriter(store, 2, 100, 0, m), m)
+	keys, err := access.LoadKeys(ctx, store)
 	if err != nil {
 		t.Fatal(err)
 	}
+	handler := capture.NewHandler(keys, ingest.NewWriter(store, 2, 100, 0, m), m)
 	db, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
@@ -298,10 +300,11 @@ func TestDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := metrics.New()
-	other, err := capture.NewHandler(t.Context(), e.store, ingest.NewWriter(e.store, 1, 100, 0, m), m)
+	keys, err := access.LoadKeys(t.Context(), e.store)
 	if err != nil {
 		t.Fatal(err)
 	}
+	other := capture.NewHandler(keys, ingest.NewWriter(e.store, 1, 100, 0, m), m)
 	results(t, post(other, batch(event(id1)), "Authorization", "Bearer other_token"))
 	if n := e.stored(t); n != 5 {
 		t.Errorf("%d events stored after another project used the uuid, want 5", n)

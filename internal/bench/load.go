@@ -197,9 +197,9 @@ func ensureProjects(ctx context.Context, databaseURL string) (ids [projectCount]
 			return ids, keys, err
 		}
 	}
-	projects, err := store.ProjectsByReadKey(ctx)
+	active, err := store.ActiveKeys(ctx)
 	for p := range projectCount {
-		ids[p] = projects[sha256.Sum256([]byte(keys[p]))]
+		ids[p] = active[postgres.ReadKey][sha256.Sum256([]byte(keys[p]))]
 	}
 	return ids, keys, err
 }

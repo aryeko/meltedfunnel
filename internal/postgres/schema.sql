@@ -72,3 +72,51 @@ ALTER TABLE copy_state
     ADD COLUMN IF NOT EXISTS logins_linked boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS links_version bigint  NOT NULL DEFAULT 0, -- of the last change
     ADD COLUMN IF NOT EXISTS links_sent    bigint  NOT NULL DEFAULT 0; -- ClickHouse has these
+
+-- Keys have their own table, so a project can have several and lose one. The two columns
+-- of projects stay for keys that the server creates by itself, and are copied here once:
+-- a revoked key keeps its row.
+ALTER TABLE projects
+    ALTER COLUMN token_hash DROP NOT NULL,
+    ALTER COLUMN read_key_hash DROP NOT NULL,
+    ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS project_keys (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id bigint      NOT NULL REFERENCES projects,
+    kind       text        NOT NULL CHECK (kind IN ('write', 'read')),
+    name       text        NOT NULL,
+    key_hash   bytea       NOT NULL,
+    hint       text        NOT NULL DEFAULT '', -- its last characters, to tell keys apart
+    created_at timestamptz NOT NULL DEFAULT now(),
+    revoked_at timestamptz,
+    UNIQUE (kind, key_hash)
+);
+
+-- The login of the dashboard. There is one admin.
+CREATE TABLE IF NOT EXISTS admin (
+    only_row      boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+    password_hash text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash bytea       PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+);
+
+-- Boards and their charts, which the API calls dashboards and insights, as PostHog does.
+CREATE TABLE IF NOT EXISTS dashboards (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id bigint NOT NULL REFERENCES projects,
+    name       text   NOT NULL,
+    filters    jsonb  NOT NULL -- the dates and property filters of all its charts
+);
+CREATE INDEX IF NOT EXISTS dashboards_project ON dashboards (project_id);
+
+CREATE TABLE IF NOT EXISTS insights (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    dashboard_id bigint NOT NULL REFERENCES dashboards ON DELETE CASCADE,
+    name         text   NOT NULL,
+    query        jsonb  NOT NULL -- as the query API takes it, but without a dateRange
+);
+CREATE INDEX IF NOT EXISTS insights_dashboard ON insights (dashboard_id);
