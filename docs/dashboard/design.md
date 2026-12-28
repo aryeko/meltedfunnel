@@ -40,20 +40,8 @@ runs it, so a chart that cannot run cannot be saved. The dates belong to the boa
 open a board together, each question runs once and all of them get its answer. It goes on when the
 person who asked first leaves, and stops when nobody waits any more. Errors are not kept, and
 neither are lists of events, because those show whether something just arrived. Each chart says from
-when its answer is, and can be refreshed. This assumes one server too.
-
-**Properties are split into names and values** in ClickHouse, so that a filter does not have to
-parse the JSON text of every event. The table `events_v2` holds them as a map from a name to the
-JSON text of its value. ClickHouse spreads this map over several files by name, so a query for one
-property reads only a part of it. The values stay JSON text, because only that tells `"7"` from `7`
-and `"null"` from `null`, and because the API can then give back exactly what was sent. The
-alternative was ClickHouse's `JSON` type: faster still, but it treats names with dots, `null` and
-mixed types differently, which would change some answers.
-
-An older table is converted when the server starts, in Go rather than in SQL, because ClickHouse's
-own functions rewrite numbers such as `5.0`. It goes month by month, and drops an old month only
-once the new table has all of it. A batch that was cut off before the upgrade is left out and then
-copied again, because the new table cannot know which part of it was stored.
+when its answer is, and can be refreshed. This assumes one server too. It exists because a board
+missed its limit at 100M events; see the [measurements](README.md).
 
 **First run.** It needs no query of its own: an empty list of `event_definitions` means that no
 event has arrived.
