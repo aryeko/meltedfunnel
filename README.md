@@ -3,7 +3,12 @@
 Self-hosted product analytics, built in measured steps: start naive, break it under
 load, fix it, repeat.
 
-**Status:** steps 0 to 5 are done. The dashboard for end users comes later.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="A board: people by signup week as a city of blocks, with a funnel, signups per week and countries below" src="docs/images/dashboard-light.png">
+</picture>
+
+**Status:** steps 0 to 5 and the dashboard are done.
 
 | Step | What it is | Ingest held | Slowest query at 10M events |
 |---|---|---|---|
@@ -44,6 +49,26 @@ can be sent to it.
 The first start makes up a password for the admin and shows it once in `docker compose logs server`.
 Set `ADMIN_PASSWORD` to choose it yourself, or to replace one that you lost, which also ends all
 sessions.
+
+Open http://localhost:8000 and log in. A project without events shows how to send the first one.
+
+## Look at it
+
+| Page | What it is for |
+|---|---|
+| Overview | Boards of charts that share dates and filters. "Keep this view" saves them on the board |
+| Explore | One question at a time: a trend, a breakdown, a funnel, retention or weekly people. Save it to a board, or copy it as an API call |
+| People | The latest events, and everything one person did, found by any of their IDs |
+| Settings | Keys and projects |
+
+The address holds the whole view, so a copied link shows someone else with the password the same thing.
+Days and weeks are in UTC, and "last 12 weeks" means 12 finished weeks.
+
+![A funnel in Explore](docs/images/dashboard-funnel.png)
+
+Everything on these pages comes from the API below, so a script can ask for it too.
+
+## Send and ask with the API
 
 Send an event:
 
@@ -260,9 +285,20 @@ To measure the system, see [bench/README.md](bench/README.md).
 
 ## Develop it
 
-You need Go 1.27 or later. `make test` runs the tests against the Postgres
-and ClickHouse containers, each in its own temporary databases. `make check` checks formatting and
-runs vet.
+You need Go 1.27 or later, and Node 22 or later for the dashboard. `make test` runs the Go tests
+against the Postgres and ClickHouse containers, each in its own temporary databases. `make check`
+checks the formatting and types of both, and runs the dashboard's unit tests.
+
+The dashboard is in `web/`. `make up` builds it into the server. To see changes at once, start the
+server and then Vite, which passes API calls on to it:
+
+```bash
+cd web && npm ci && npm run dev
+```
+
+`make e2e` tests the dashboard in Chrome against a running server with `DEMO_DATA=1` and the same
+`ADMIN_PASSWORD`. It creates a few projects there. Without Chrome, run `npx playwright install chromium` in
+`web/` first. To run the server without Docker, build the pages with `make web` before it.
 
 ## Design documents
 
