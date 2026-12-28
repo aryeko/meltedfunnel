@@ -37,6 +37,9 @@ const (
 	QueryTimeline    = "timeline"
 	QueryFunnel      = "funnel"
 	QueryRetention   = "retention"
+
+	QueryEventNames    = "event_names"
+	QueryPropertyNames = "property_names"
 )
 
 // Metrics holds the server's collectors in their own registry.

@@ -104,6 +104,8 @@ func run() error {
 	api := http.NewServeMux()
 	api.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
 	api.Handle("POST "+query.Path, m.Instrument("query", queryHandler))
+	api.Handle("GET "+query.EventDefinitionsPath, m.Instrument("event_definitions", http.HandlerFunc(queryHandler.EventDefinitions)))
+	api.Handle("GET "+query.PropertyDefinitionsPath, m.Instrument("property_definitions", http.HandlerFunc(queryHandler.PropertyDefinitions)))
 
 	// Metrics and profiles have their own port, so the API can be exposed alone.
 	internal := http.NewServeMux()

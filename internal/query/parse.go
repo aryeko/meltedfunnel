@@ -18,6 +18,7 @@ const (
 	maxDays         = 3660 // ten years, so one request cannot ask for millions of buckets
 	maxBreakdown    = 100
 	maxEvents       = 100
+	maxFilters      = 20
 	defaultInterval = "day"
 	displayTotals   = "ActionsBarValue"
 
@@ -33,6 +34,14 @@ type (
 	dateRange struct {
 		From string `json:"date_from"`
 		To   string `json:"date_to"`
+	}
+
+	// propertyFilter keeps events by a property or, in an EventsQuery, by their distinct_id.
+	propertyFilter struct {
+		Key      string `json:"key"`
+		Type     string `json:"type"`
+		Operator string `json:"operator"`
+		Value    string `json:"value"`
 	}
 
 	trendsQuery struct {
@@ -53,22 +62,18 @@ type (
 			Limit     int    `json:"breakdown_limit"`
 			HideOther bool   `json:"breakdown_hide_other_aggregation"`
 		} `json:"breakdownFilter"`
+		Properties []propertyFilter `json:"properties"`
 	}
 
 	eventsQuery struct {
-		Kind       string   `json:"kind"`
-		Select     []string `json:"select"`
-		Properties []struct {
-			Key      string `json:"key"`
-			Type     string `json:"type"`
-			Operator string `json:"operator"`
-			Value    string `json:"value"`
-		} `json:"properties"`
-		After    string   `json:"after"`
-		Before   string   `json:"before"`
-		OrderBy  []string `json:"orderBy"`
-		Limit    *int     `json:"limit"`
-		PersonID string   `json:"personId"`
+		Kind       string           `json:"kind"`
+		Select     []string         `json:"select"`
+		Properties []propertyFilter `json:"properties"`
+		After      string           `json:"after"`
+		Before     string           `json:"before"`
+		OrderBy    []string         `json:"orderBy"`
+		Limit      *int             `json:"limit"`
+		PersonID   string           `json:"personId"`
 	}
 
 	funnelsQuery struct {
@@ -84,6 +89,7 @@ type (
 			OrderType string `json:"funnelOrderType"`
 			VizType   string `json:"funnelVizType"`
 		} `json:"funnelsFilter"`
+		Properties []propertyFilter `json:"properties"`
 	}
 
 	retentionQuery struct {
@@ -96,6 +102,7 @@ type (
 			Target    retentionEntity `json:"targetEntity"`
 			Returning retentionEntity `json:"returningEntity"`
 		} `json:"retentionFilter"`
+		Properties []propertyFilter `json:"properties"`
 	}
 
 	retentionEntity struct {
@@ -112,6 +119,7 @@ type trend struct {
 	property string
 	limit    int
 	from, to time.Time // from <= timestamp < to
+	filters  []clickhouse.Filter
 }
 
 // timeline is a checked EventsQuery.
@@ -128,6 +136,7 @@ type funnel struct {
 	steps    []string
 	window   time.Duration
 	from, to time.Time // from <= timestamp < to
+	filters  []clickhouse.Filter
 }
 
 // retention is a checked RetentionQuery.
@@ -135,6 +144,7 @@ type retention struct {
 	event    string
 	weeks    int       // the most weeks to return for each row
 	from, to time.Time // Mondays
+	filters  []clickhouse.Filter
 }
 
 // parse returns one of the checked queries.
@@ -234,8 +244,28 @@ func (q *trendsQuery) check() (trend, error) {
 	}
 
 	var err error
+	if t.filters, err = checkFilters(q.Properties); err != nil {
+		return t, err
+	}
 	t.from, t.to, err = q.DateRange.check()
 	return t, err
+}
+
+func checkFilters(properties []propertyFilter) ([]clickhouse.Filter, error) {
+	if len(properties) > maxFilters {
+		return nil, fmt.Errorf("properties can hold at most %d filters", maxFilters)
+	}
+	var filters []clickhouse.Filter
+	for _, p := range properties {
+		if p.Type != "event" || p.Key == "" || p.Value == "" || hasNUL(p.Key, p.Value) {
+			return nil, errors.New("each filter in properties needs type event, a key and a value")
+		}
+		if p.Operator != "exact" && p.Operator != "is_not" {
+			return nil, errors.New("the operator of a filter must be exact or is_not")
+		}
+		filters = append(filters, clickhouse.Filter{Property: p.Key, Value: p.Value, Not: p.Operator == "is_not"})
+	}
+	return filters, nil
 }
 
 // check returns the first midnight of the range and the one after its last day.
@@ -285,6 +315,9 @@ func (q *funnelsQuery) check() (funnel, error) {
 	}
 	f.window = time.Duration(n) * size
 	var err error
+	if f.filters, err = checkFilters(q.Properties); err != nil {
+		return f, err
+	}
 	f.from, f.to, err = q.DateRange.check()
 	return f, err
 }
@@ -310,6 +343,10 @@ func (q *retentionQuery) check() (retention, error) {
 	}
 	if r.weeks < 1 || r.weeks > maxRetentionWeeks {
 		return r, fmt.Errorf("totalIntervals must be from 1 to %d", maxRetentionWeeks)
+	}
+	var err error
+	if r.filters, err = checkFilters(q.Properties); err != nil {
+		return r, err
 	}
 	from, to, err := q.DateRange.check()
 	if err != nil {

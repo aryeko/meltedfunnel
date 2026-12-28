@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/bits"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/postgres"
@@ -43,6 +44,9 @@ type answers struct {
 	funnels  []*funnel
 	// latest holds the last events of a few users in each project, and of one person.
 	latest [projectCount]map[int][]timelineEvent
+	// chrome holds the same for the events from Chrome alone, without the latest ones. It
+	// answers the queries with a filter.
+	chrome *answers
 }
 
 // busyPerson is the key in latest of the person that the busiest user is.
@@ -57,6 +61,17 @@ type timelineEvent struct {
 
 // newAnswers expects the logins of eachLogin if logins is set.
 func newAnswers(g *Generator, logins bool) *answers {
+	a := emptyAnswers(g, logins)
+	for p := range projectCount {
+		// The busiest user, one in the middle and the quietest.
+		users := len(g.users[p])
+		a.latest[p] = map[int][]timelineEvent{0: nil, users / 2: nil, users - 1: nil, busyPerson: nil}
+	}
+	a.chrome = emptyAnswers(g, logins)
+	return a
+}
+
+func emptyAnswers(g *Generator, logins bool) *answers {
 	a := &answers{person: func(user int) int { return user }, funnels: newFunnels(g.userCounts())}
 	if logins {
 		a.person = personOf
@@ -73,13 +88,14 @@ func newAnswers(g *Generator, logins bool) *answers {
 			a.active[p][w] = make([]uint64, users/64+1)
 			a.signedUp[p][w] = make([]uint64, users/64+1)
 		}
-		// The busiest user, one in the middle and the quietest.
-		a.latest[p] = map[int][]timelineEvent{0: nil, users / 2: nil, users - 1: nil, busyPerson: nil}
 	}
 	return a
 }
 
 func (a *answers) add(e *Event) {
+	if a.chrome != nil && browsers[e.Browser] == "Chrome" {
+		a.chrome.add(e)
+	}
 	day := int(e.Timestamp.Sub(firstDay) / (24 * time.Hour))
 	a.counts[e.Project][e.Name][e.Country][day]++
 	a.browsers[e.Project][e.Name][e.Browser][day]++
@@ -124,26 +140,15 @@ func (a *answers) checks(ids [projectCount]int64, keys [projectCount]string) ([]
 			failed = cmp.Or(failed, err1, err2)
 			checks = append(checks, Check{name, ids[p], keys[p], request, answer})
 		}
-		// The whole range, and only its last week.
-		for _, r := range []struct {
-			name string
-			from int
-		}{{"90d", 0}, {"7d", days - 7}} {
-			// A common event name and a rare one.
-			for _, n := range []int{0, len(eventNames) - 1} {
-				label := fmt.Sprintf("%s/%s", r.name, eventNames[n])
-				add("trend/"+label, trendRequest(r.from, eventNames[n], "total", "day"), a.trend(p, n, r.from))
-				add("breakdown/"+label, breakdownRequest(r.from, eventNames[n], "country"),
-					breakdown(a.counts[p][n], append(slices.Clone(countries), postgres.NoValue), r.from))
-				add("browsers/"+label, breakdownRequest(r.from, eventNames[n], "browser"),
-					breakdown(a.browsers[p][n], browsers, r.from))
-			}
-			add("unique_users/"+r.name, trendRequest(r.from, nil, "dau", "week"), a.uniqueUsers(p, r.from))
-			add("retention/"+r.name, retentionRequest(r.from), a.retention(p, r.from))
-		}
-		for _, f := range a.funnels {
-			add(f.name, f.request(), f.answer(p))
-		}
+		a.addCharts(p, add)
+		a.chrome.addCharts(p, func(name string, query, want object) {
+			query["properties"] = []object{filterRequest("browser", "exact", "Chrome")}
+			add(strings.Replace(name, "/", chromeSuffix+"/", 1), query, want)
+		})
+		// Events without a country are not from the US either.
+		notUS := trendRequest(0, eventNames[0], "total", "day")
+		notUS["properties"] = []object{filterRequest("country", "is_not", countries[0])}
+		add("trend_not_us/90d", notUS, trendAnswer(eventNames[0], a.counts[p][0][1:], 0))
 		users := make([]int, 0, len(a.latest[p]))
 		for user := range a.latest[p] {
 			if user != busyPerson {
@@ -168,6 +173,37 @@ func (a *answers) checks(ids [projectCount]int64, keys [projectCount]string) ([]
 		timeline("person_timeline/busy", "personId", distinctID(0), busyPerson)
 	}
 	return checks, failed
+}
+
+// chromeSuffix is added to the name of a query that has a filter for Chrome.
+const chromeSuffix = "_chrome"
+
+// addCharts calls add with the queries that accept a filter.
+func (a *answers) addCharts(p int, add func(name string, query, want object)) {
+	// The whole range, and only its last week.
+	for _, r := range []struct {
+		name string
+		from int
+	}{{"90d", 0}, {"7d", days - 7}} {
+		// A common event name and a rare one.
+		for _, n := range []int{0, len(eventNames) - 1} {
+			label := fmt.Sprintf("%s/%s", r.name, eventNames[n])
+			add("trend/"+label, trendRequest(r.from, eventNames[n], "total", "day"), trendAnswer(eventNames[n], a.counts[p][n], r.from))
+			add("breakdown/"+label, breakdownRequest(r.from, eventNames[n], "country"),
+				breakdown(a.counts[p][n], append(slices.Clone(countries), postgres.NoValue), r.from))
+			add("browsers/"+label, breakdownRequest(r.from, eventNames[n], "browser"),
+				breakdown(a.browsers[p][n], browsers, r.from))
+		}
+		add("unique_users/"+r.name, trendRequest(r.from, nil, "dau", "week"), a.uniqueUsers(p, r.from))
+		add("retention/"+r.name, retentionRequest(r.from), a.retention(p, r.from))
+	}
+	for _, f := range a.funnels {
+		add(f.name, f.request(), f.answer(p))
+	}
+}
+
+func filterRequest(property, operator, value string) object {
+	return object{"key": property, "type": "event", "operator": operator, "value": value}
 }
 
 func dayName(day int) string { return firstDay.AddDate(0, 0, day).Format(time.DateOnly) }
@@ -198,17 +234,18 @@ func line(label string, names []string, data []int64) object {
 		{"label": label, "count": sum, "days": names, "data": data}}}
 }
 
-func (a *answers) trend(project, name, from int) object {
+// trendAnswer adds up the daily counts of all countries that it gets.
+func trendAnswer(event string, counts [][days]int64, from int) object {
 	var names []string
 	var data []int64
 	for day := from; day < days; day++ {
 		var n int64
-		for country := range a.counts[project][name] {
-			n += a.counts[project][name][country][day]
+		for country := range counts {
+			n += counts[country][day]
 		}
 		names, data = append(names, dayName(day)), append(data, n)
 	}
-	return line(eventNames[name], names, data)
+	return line(event, names, data)
 }
 
 func (a *answers) uniqueUsers(project, from int) object {
