@@ -1,0 +1,22 @@
+# One pull request a week for each kind of dependency. The databases in compose.yaml are left
+# out on purpose: another version would make results differ from the published ones.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    groups: { go: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    groups: { npm: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    groups: { docker: { patterns: ["*"] } }
+    ignore: # CI and the docs name the same major version of Node
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }

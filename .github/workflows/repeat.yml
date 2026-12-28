@@ -1,0 +1,21 @@
+# Finds tests that fail at random, or only pass in a certain order.
+name: Repeat the tests
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: echo "CPUS=$(nproc)" >> "$GITHUB_ENV" # some runners have fewer than the 4 in compose.yaml
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: make test ARGS="-count=3 -shuffle=on -timeout=40m"

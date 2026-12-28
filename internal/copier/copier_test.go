@@ -100,6 +100,25 @@ func events(n int, from time.Time, over time.Duration) []*postgres.Event {
 	return all
 }
 
+// waitUntilReady waits until a batch would have all events that were inserted. A transaction of
+// another test, on the same server but in another database, can hold that up.
+func (d *databases) waitUntilReady(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		var held bool
+		if err := d.db.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM events
+			WHERE stored_xid >= pg_snapshot_xmin(pg_current_snapshot()))`).Scan(&held); err != nil {
+			t.Fatal(err)
+		}
+		if !held {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an older transaction did not end")
+		}
+	}
+}
+
 func (d *databases) insert(t *testing.T, events []*postgres.Event) {
 	t.Helper()
 	if err := d.from.InsertBatch(t.Context(), events); err != nil {
@@ -166,6 +185,7 @@ func TestRepeatsAnUnfinishedBatch(t *testing.T) {
 		}
 		b, err := source.Unfinished(t.Context())
 		if attempt == 0 {
+			d.waitUntilReady(t)
 			b, _, err = source.NextNew(t.Context())
 		}
 		if err != nil || b == nil {
