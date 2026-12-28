@@ -61,6 +61,9 @@ func (w *Worker) work(ctx context.Context) error {
 	if err := w.To.CreateTables(ctx); err != nil {
 		return fmt.Errorf("create tables: %w", err)
 	}
+	if err := w.convert(ctx, source); err != nil {
+		return fmt.Errorf("convert old events: %w", err)
+	}
 	if err := w.check(ctx, source); err != nil {
 		return err
 	}
@@ -162,6 +165,29 @@ func (w *Worker) copy(ctx context.Context, source *postgres.CopySource, b *postg
 	w.Metrics.ObserveCopy(start, visible, int(n), received)
 	w.observeLogins(links)
 	return w.sendLinks(ctx, source)
+}
+
+// convert moves the events that an older version stored in ClickHouse to the table for this
+// one. A batch that was unfinished is left out, because it is copied again after this, and
+// the new table does not know which part of it was stored.
+func (w *Worker) convert(ctx context.Context, source *postgres.CopySource) error {
+	if old, err := w.To.HasOldEvents(ctx); err != nil || !old {
+		return err
+	}
+	b, err := source.Unfinished(ctx)
+	if err != nil {
+		return err
+	}
+	unfinished := map[clickhouse.EventKey]bool{}
+	if b != nil {
+		if err := source.Read(ctx, b, func(e *postgres.Event) error {
+			unfinished[clickhouse.KeyOf(e)] = true
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return w.To.Convert(ctx, func(e *postgres.Event) bool { return unfinished[clickhouse.KeyOf(e)] })
 }
 
 // check stops a worker whose two databases do not belong together, such as after one of

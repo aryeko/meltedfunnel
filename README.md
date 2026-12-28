@@ -255,6 +255,12 @@ to change that, or to `0` to keep everything in both.
 One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
 `QUERY_MEMORY_MB` to change it.
 
+**Upgrading from a version before properties were split.** The new server converts the events in
+ClickHouse when it starts, one month at a time. It needs free disk for one more month, and it can
+be stopped and started again. Until it is done, queries return `503`. New events are accepted
+meanwhile and show up afterwards. There is no way back to the older version, so make a backup of
+both databases first.
+
 ## Watch it
 
 ```bash

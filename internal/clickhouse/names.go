@@ -21,7 +21,7 @@ func (s *Store) EventNames(ctx context.Context, projectID int64, limit int) ([]E
 		return n, rows.Scan(&n.Name, &n.LastSeen)
 	}, Query{`
 SELECT event, max(received_at)
-FROM events
+FROM events_v2 AS events
 WHERE project_id = $1
 GROUP BY event ORDER BY count() DESC, event LIMIT $2`, []any{projectID, limit}})
 }
@@ -36,8 +36,8 @@ func (s *Store) PropertyNames(ctx context.Context, projectID int64, events []str
 		q.Args = append(q.Args, events)
 	}
 	q.SQL = `
-SELECT arrayJoin(JSONExtractKeys(properties)) AS name
-FROM events
+SELECT arrayJoin(mapKeys(properties)) AS name
+FROM events_v2 AS events
 WHERE project_id = $1` + only + `
 GROUP BY name ORDER BY count() DESC, name LIMIT $2`
 	return ask(ctx, s, metrics.QueryPropertyNames, func(rows driver.Rows) (name string, err error) {

@@ -195,7 +195,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 
 	// One missing event must be noticed, by the comparison and in the answers.
 	db := clickhousetest.Connect(t, clickHouseURL)
-	if err := db.Exec(ctx, `DELETE FROM events WHERE uuid = (SELECT min(uuid) FROM events
+	if err := db.Exec(ctx, `DELETE FROM events_v2 WHERE uuid = (SELECT min(uuid) FROM events_v2
 		WHERE project_id = $1 AND event = 'page_viewed')`, dataset.Checks[0].Project); err != nil {
 		t.Fatal(err)
 	}

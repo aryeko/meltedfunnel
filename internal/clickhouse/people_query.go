@@ -35,7 +35,7 @@ func FunnelQuery(projectID int64, steps []string, window time.Duration, from, to
 	list := strings.Join(names, ", ")
 	matching, args := where(filters, args...)
 	source := `
-    FROM events` + linkSQL + `
+    FROM events_v2 AS events` + linkSQL + `
     WHERE project_id = $1 AND event IN (` + list + `) AND toDate32(timestamp) >= toDate32($2) AND toDate32(timestamp) < toDate32($3)` + matching
 	micros, person := funnelTimeSQL, personSQL
 	if len(slices.Compact(slices.Sorted(slices.Values(steps)))) < len(steps) {
@@ -89,7 +89,7 @@ func RetentionQuery(projectID int64, event string, from, to time.Time, filters [
 	return Query{`
 SELECT first_week, week, count() FROM (
     SELECT minIf(` + weekSQL + `, event = $4) AS first_week, groupUniqArray(` + weekSQL + `) AS weeks
-    FROM events` + linkSQL + `
+    FROM events_v2 AS events` + linkSQL + `
     WHERE project_id = $1 AND toDate32(timestamp) < toDate32($3) AND (event = $4 OR toDate32(timestamp) >= toDate32($2))` + matching + `
     GROUP BY ` + personSQL + `
     HAVING countIf(event = $4) > 0 AND first_week >= toDate32($2)

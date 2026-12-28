@@ -23,7 +23,7 @@ type Info struct {
 func (s *Store) Describe(ctx context.Context) (*Info, error) {
 	info := &Info{Settings: map[string]string{}, Columns: map[string]uint64{}}
 	if err := s.conn.QueryRow(ctx, `SELECT version(), sum(rows), count(), sum(bytes_on_disk) FROM system.parts
-		WHERE active AND database = currentDatabase() AND table = 'events'`).
+		WHERE active AND database = currentDatabase() AND table = 'events_v2'`).
 		Scan(&info.Version, &info.Events, &info.Parts, &info.Bytes); err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (s *Store) Describe(ctx context.Context) (*Info, error) {
 	}
 	sizes, err := collect(ctx, s.conn, func(rows driver.Rows) (c size, err error) {
 		return c, rows.Scan(&c.name, &c.bytes)
-	}, `SELECT name, data_compressed_bytes FROM system.columns WHERE database = currentDatabase() AND table = 'events'`)
+	}, `SELECT name, data_compressed_bytes FROM system.columns WHERE database = currentDatabase() AND table = 'events_v2'`)
 	for _, c := range sizes {
 		info.Columns[c.name] = c.bytes
 	}
