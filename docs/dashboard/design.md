@@ -49,6 +49,8 @@ React, TypeScript and Vite in `web/`. React is the only library that runs in the
 - **Dates:** "last 12 weeks" is 12 finished weeks, Monday to Sunday. "Last 28 days" includes
   today, so a new project shows its first events at once. All dates are in UTC.
 - **Each chart loads alone** and shows its own error. Leaving a page cancels its queries.
+- **A week in progress is called that.** "Last 28 days" can end in the middle of a week. Retention then
+  shows that week too and says "so far", and the shares it opens with are from the last finished week.
 - **Comparing with the period before** asks for both in one query and splits the answer.
 - **Keyboard:** the block city is one stop for Tab, and arrow keys move between blocks. The
   table has the same numbers for screen readers.

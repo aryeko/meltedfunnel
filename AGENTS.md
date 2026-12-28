@@ -12,7 +12,7 @@ project apart.
 
 - The API follows a subset of PostHog's: same paths and field names, without a promise
   of full compatibility.
-- The dashboard comes after step 5. Until then, use the JSON API and a small CLI.
+- The dashboard asks only the public JSON API. Its design is in [docs/dashboard](docs/dashboard/design.md).
 - License: MIT.
 
 ## The loop
@@ -57,7 +57,8 @@ A rough path, not a commitment. Benchmarks decide what comes next.
 
 ## Status
 
-Steps 0 to 5 are done; see [docs/step-0](docs/step-0/README.md),
+Steps 0 to 5 and the dashboard are done; see [docs/step-0](docs/step-0/README.md),
 [docs/step-1](docs/step-1/README.md), [docs/step-2](docs/step-2/README.md),
 [docs/step-3](docs/step-3/README.md), [docs/step-4](docs/step-4/README.md) and
-[docs/step-5](docs/step-5/README.md). Language: Go, for both the ingest API and the load generator.
+[docs/step-5](docs/step-5/README.md). Languages: Go for the
+server and the load generator, TypeScript and React for the dashboard in `web/`.

@@ -1,4 +1,4 @@
-// Command server runs the meltedfunnel HTTP API.
+// Command server runs the meltedfunnel HTTP API and serves the dashboard.
 package main
 
 import (
@@ -24,6 +24,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/query"
 	"github.com/aryeko/meltedfunnel/internal/workspace"
+	"github.com/aryeko/meltedfunnel/web"
 )
 
 func main() {
@@ -124,6 +125,8 @@ func run() error {
 	public.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
 	// A page of another site must not use the admin's session.
 	public.Handle("/api/", http.NewCrossOriginProtection().Handler(private))
+	public.Handle("/", web.Handler())
+	public.HandleFunc("/i/", http.NotFound) // a wrong path for events must not look like a page
 
 	// Metrics and profiles have their own port, so the API can be exposed alone.
 	internal := http.NewServeMux()
