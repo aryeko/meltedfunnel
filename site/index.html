@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>meltedfunnel: product analytics on your own server</title>
+<meta name="description" content="Open-source product analytics that runs on your own server: trends, funnels, retention and every person's history.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://aryeko.github.io/meltedfunnel/">
+<meta property="og:title" content="meltedfunnel">
+<meta property="og:description" content="Product analytics that runs on your own server, and the full story of how it learned to scale.">
+<meta property="og:url" content="https://aryeko.github.io/meltedfunnel/">
+<meta property="og:image" content="https://aryeko.github.io/meltedfunnel/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top cobalt" style="background:none">
+  <a class="mark" href="#top"><svg width="26" height="28" viewBox="0 0 24 26" aria-hidden="true"><path d="M12 4l8.6 5-8.6 4.9L3.4 9z" fill="var(--block-new-top)"/><path d="M3.4 9l8.6 4.9v11L3.4 20z" fill="var(--block-new-left)"/><path d="M20.6 9L12 13.9v11l8.6-4.9z" fill="var(--block-new-right)"/></svg>meltedfunnel</a>
+  <nav aria-label="Main"><a href="#app">The app</a><a href="#speed">Speed</a><a href="#steps">How it was built</a><a href="#run">Run it</a><a href="https://github.com/aryeko/meltedfunnel">GitHub</a></nav>
+</header>
+
+<main id="top">
+<section class="story cobalt" aria-label="What it answers">
+  <div class="panel first" data-scene="0">
+    <h1>Product analytics that runs on your own server</h1>
+    <p class="lead soft">See who stays, where people stop and what each person did. Open source, and every speed claim comes with a benchmark you can run again.</p>
+    <div class="cmd"><code tabindex="0">git clone https://github.com/aryeko/meltedfunnel
+cd meltedfunnel &amp;&amp; make demo</code><button class="copy" type="button">Copy</button></div>
+    <p class="hint soft">These blocks are the app’s demo data. Point at or tap one to read it.</p>
+  </div>
+  <div class="scene"><canvas id="scene" role="img" aria-label="People by signup week and weeks since signing up, drawn as blocks. The text beside it gives the numbers."></canvas><div class="tip" id="tip"></div></div>
+  <div class="panel" data-scene="1">
+    <h2>Who stays?</h2>
+    <div class="big">15%</div>
+    <p class="lead soft">Of the 157 people who signed up in the week of October 5, 23 were active eleven weeks later. Each block is one week of the same group.</p>
+  </div>
+  <div class="panel" data-scene="2">
+    <h2>Where do they stop?</h2>
+    <div class="big">84%</div>
+    <p class="lead soft">left before signing up, the biggest drop of the four steps. One block is 1% of the 15,015 people who viewed a page. Two blocks reached an order.</p>
+  </div>
+  <div class="panel" data-scene="3">
+    <h2>What did this person do?</h2>
+    <div class="big">23</div>
+    <p class="lead soft">events from user_3614, a row for each day. The five blue ones happened before the login, under an anonymous ID. meltedfunnel knows it’s the same person.</p>
+  </div>
+</section>
+
+<section class="app" id="app">
+  <div class="words cobalt"><h2>All of it on one board</h2><p class="soft">Charts on a board share their dates and filters. A link holds the whole view, and any chart copies as an API call.</p></div>
+  <figure><picture id="shot"><img src="img/app-light.webp" width="1440" height="1075" alt="The meltedfunnel overview with demo data: retention as a city of blocks, then a funnel, signups per week and top countries"></picture></figure>
+</section>
+
+<section class="band" id="speed">
+  <div class="intro"><h2>One question, two databases, at real speed</h2><p class="soft">Which browsers does one event of the largest project come from? 100 million events are stored, and one block is a million. Postgres reads all of them. ClickHouse keeps them sorted by project and event, so it reads only nine.</p></div>
+  <div class="race">
+    <div class="lane cobalt"><h3>Postgres</h3><div class="time"><span id="t0">7.4</span><small>s</small></div><canvas id="race0" role="img" aria-label="All 100 blocks were read"></canvas></div>
+    <div class="lane cobalt"><h3>ClickHouse</h3><div class="time"><span id="t1">0.38</span><small>s</small></div><canvas id="race1" role="img" aria-label="9 of 100 blocks were read"></canvas></div>
+  </div>
+  <div class="after"><button class="btn" id="again" type="button">Run it again</button><p class="soft">Measured in steps 3 and 4, where Postgres took 7.2 to 7.7 s. ClickHouse came with 4 CPUs and 8 GB of its own; Postgres with that hardware added still took 6.6 s. Since then, storing properties by name has brought this query down to 0.08 s.</p></div>
+</section>
+
+<section class="band" id="steps">
+  <div class="intro"><h2>It broke, so it got better</h2><p class="soft">meltedfunnel began as a single Postgres table. Every version was put under load until something gave way, and that decided what to build next. Here each one receives 12,800 events a second while 16 clients keep asking questions. A yellow block is 1% of those events stored.</p></div>
+  <ol class="steps" id="list"></ol>
+  <p class="note">Measured with 10 million events already stored, in Docker on an Apple M5 Max. The load client got more CPUs in steps 2 and 3, and step 4 added a second database. Every write-up has the raw results, the commands and a git tag to run them from.</p>
+  <p class="note">You can replay any step yourself: <code>make lab STEP=0</code> loads a million events and runs its tests in about four minutes.</p>
+</section>
+
+<section class="band" id="run">
+  <div class="run">
+    <div class="intro"><h2>Running in one command</h2><p class="soft">You need Docker with at least 4 CPUs, and make. The demo project comes with 26 weeks of a made-up app, so there is something to look at before you send anything.</p><p class="soft">An event you send yourself shows up about a second later, in the project Development.</p><p class="soft">The API follows PostHog’s event and query format, in a smaller version. <a href="https://github.com/aryeko/meltedfunnel#readme">Read the docs</a></p></div>
+    <div>
+      <div class="code"><header>Start it <button class="copy" type="button">Copy</button></header><pre tabindex="0"><code>git clone https://github.com/aryeko/meltedfunnel
+cd meltedfunnel
+make demo
+
+# open http://localhost:8000
+# the password is melted-funnel, the project is Demo</code></pre></div>
+      <div class="code"><header>Send an event <button class="copy" type="button">Copy</button></header><pre tabindex="0"><code>now=$(date -u +%FT%TZ)
+curl http://localhost:8000/i/v1/analytics/events \
+  -H 'Authorization: Bearer mf_dev_token' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "created_at": "'$now'",
+    "batch": [{
+      "event": "signed_up",
+      "uuid": "019b5a00-0000-7000-8000-000000000001",
+      "distinct_id": "user_123",
+      "timestamp": "'$now'",
+      "properties": {"country": "IL"}
+    }]
+  }'</code></pre></div>
+    </div>
+  </div>
+  <ol class="path">
+    <li><h3>Your app</h3>sends events over HTTP. Sending one twice is safe: it is stored once.</li>
+    <li><h3>Postgres</h3>commits them in batches. “ok” means the event is on disk.</li>
+    <li><h3>ClickHouse</h3>gets a copy about a second later, and answers every question.</li>
+    <li><h3>Your team</h3>opens the board, or asks the same API from a script.</li>
+  </ol>
+</section>
+
+<section class="band" id="state">
+  <div class="intro"><h2>Not 1.0 yet</h2></div>
+  <div class="state">
+    <div><h3>Works today</h3><ul data-mark="new"><li>Trends and breakdowns, with filters on any property</li><li>Funnels and weekly retention</li><li>A person’s whole history, across several IDs</li><li>Boards, saved charts, and light and dark mode</li><li>Many projects in one install, with separate keys to write and read</li></ul></div>
+    <div><h3>Before 1.0</h3><ul data-mark="wire"><li>A small browser SDK</li><li>Backup and restore</li><li>Deleting one person’s data</li><li>A limit on how long events are kept</li><li>Versioned releases</li></ul></div>
+  </div>
+</section>
+</main>
+
+<footer class="cobalt"><strong>meltedfunnel</strong><nav aria-label="Footer"><a href="https://github.com/aryeko/meltedfunnel">GitHub</a><a href="https://github.com/aryeko/meltedfunnel#readme">Docs</a><a href="https://github.com/aryeko/meltedfunnel/tree/main/docs">Write-ups</a><a href="https://github.com/aryeko/meltedfunnel/blob/main/LICENSE">MIT license</a></nav></footer>
+<div class="unseen" role="status" id="said"></div>
+<script src="site.js"></script>
+</body>
+</html>
