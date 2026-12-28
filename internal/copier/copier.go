@@ -131,9 +131,16 @@ func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bo
 }
 
 func (w *Worker) copy(ctx context.Context, source *postgres.CopySource, b *postgres.Batch) error {
+	return w.copyTo(ctx, source, b, w.To.Insert, w.To.Count)
+}
+
+// copyTo copies a batch with insert into the table that count counts.
+func (w *Worker) copyTo(ctx context.Context, source *postgres.CopySource, b *postgres.Batch,
+	insert func(context.Context, string, func(func(*postgres.Event) error) error) (uint64, error),
+	count func(context.Context) (uint64, error)) error {
 	start := time.Now()
 	var received []time.Time
-	n, err := w.To.Insert(ctx, b.Token, func(add func(*postgres.Event) error) error {
+	n, err := insert(ctx, b.Token, func(add func(*postgres.Event) error) error {
 		return source.Read(ctx, b, func(e *postgres.Event) error {
 			if !b.Old {
 				received = append(received, e.ReceivedAt)
@@ -150,7 +157,7 @@ func (w *Worker) copy(ctx context.Context, source *postgres.CopySource, b *postg
 	if err != nil {
 		return err
 	}
-	stored, err := w.To.Count(ctx)
+	stored, err := count(ctx)
 	if err != nil {
 		return err
 	}
@@ -168,8 +175,8 @@ func (w *Worker) copy(ctx context.Context, source *postgres.CopySource, b *postg
 }
 
 // convert moves the events that an older version stored in ClickHouse to the table for this
-// one. A batch that was unfinished is left out, because it is copied again after this, and
-// the new table does not know which part of it was stored.
+// one. If that version stopped in the middle of a batch, it is completed in the old table
+// first.
 func (w *Worker) convert(ctx context.Context, source *postgres.CopySource) error {
 	if old, err := w.To.HasOldEvents(ctx); err != nil || !old {
 		return err
@@ -178,16 +185,12 @@ func (w *Worker) convert(ctx context.Context, source *postgres.CopySource) error
 	if err != nil {
 		return err
 	}
-	unfinished := map[clickhouse.EventKey]bool{}
 	if b != nil {
-		if err := source.Read(ctx, b, func(e *postgres.Event) error {
-			unfinished[clickhouse.KeyOf(e)] = true
-			return nil
-		}); err != nil {
+		if err := w.copyTo(ctx, source, b, w.To.InsertOld, w.To.CountOld); err != nil {
 			return err
 		}
 	}
-	return w.To.Convert(ctx, func(e *postgres.Event) bool { return unfinished[clickhouse.KeyOf(e)] })
+	return w.To.Convert(ctx)
 }
 
 // check stops a worker whose two databases do not belong together, such as after one of

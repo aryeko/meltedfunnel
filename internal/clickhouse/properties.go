@@ -54,6 +54,9 @@ func (s *splitter) properties(object []byte) (map[string]string, error) {
 	return s.split, nil
 }
 
+// column returns the properties as the table stores them.
+func (s *splitter) column(object []byte) (any, error) { return s.properties(object) }
+
 // joinProperties is the reverse. It writes the same text as Postgres, which puts short names
 // first.
 func joinProperties(split map[string]string) []byte {

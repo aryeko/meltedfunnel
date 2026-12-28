@@ -53,8 +53,8 @@ mixed types differently, which would change some answers.
 
 An older table is converted when the server starts, in Go rather than in SQL, because ClickHouse's
 own functions rewrite numbers such as `5.0`. It goes month by month, and drops an old month only
-once the new table has all of it. A batch that was cut off before the upgrade is left out and then
-copied again, because the new table cannot know which part of it was stored.
+once the new table has all of it. A batch that the old version left unfinished is completed in the
+old table first, because only that one knows which part of it was stored.
 
 **First run.** It needs no query of its own: an empty list of `event_definitions` means that no
 event has arrived.
