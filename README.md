@@ -26,14 +26,15 @@ make demo
 Open http://localhost:8000, log in with `melted-funnel` and pick the project **Demo**. `make down`
 stops it. For real use, choose your own password as in [Running meltedfunnel](docs/operations.md).
 
-Then send an event of your own to the project **Default**, and it shows up there a second later:
+Then send an event of your own. It shows up in the project **Development** about a second later:
 
 ```bash
+now=$(date -u +%FT%TZ)
 curl http://localhost:8000/i/v1/analytics/events \
-  -H 'Authorization: Bearer mf_dev_token' \
-  -d '{"created_at": "'$(date -u +%FT%TZ)'", "batch": [{
-    "event": "signed_up", "uuid": "'$(uuidgen)'", "distinct_id": "user_123",
-    "timestamp": "'$(date -u +%FT%TZ)'", "properties": {"country": "IL"}}]}'
+  -H 'Authorization: Bearer mf_dev_token' -H 'Content-Type: application/json' \
+  -d '{"created_at": "'$now'", "batch": [{"event": "signed_up", "distinct_id": "user_123",
+       "uuid": "019b5a00-0000-7000-8000-000000000001", "timestamp": "'$now'",
+       "properties": {"country": "IL"}}]}'
 ```
 
 The API follows a subset of [PostHog's](https://posthog.com/docs/api), so its names may look familiar.
