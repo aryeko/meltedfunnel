@@ -100,11 +100,12 @@ test('a question goes from Explore to a board and back', async ({ page, request 
   await expect(page.getByRole('heading', { name: 'Ordering' })).toBeVisible();
 
   const options = page.getByRole('button', { name: 'Options for Ordering' });
+  await page.goto(`${page.url()}?is=country:DE`); // the board's filter must not be saved with the chart
   await options.click();
   await page.getByRole('menuitem', { name: 'Open in Explore' }).click();
   await choose(page, 'Finish within', '30 days');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText('Within 30 days')).toBeVisible();
+  await expect(page.getByText('Within 30 days', { exact: true })).toBeVisible(); // a filter would stand beside it
   await options.click();
   await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Orders');

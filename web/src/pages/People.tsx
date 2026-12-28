@@ -139,12 +139,12 @@ const justAfter = (moment: string) => new Date(Date.parse(moment) + 1).toISOStri
 const PAGE = 50;
 
 function Timeline({ project, person, signup }: { project: number; person: Person; signup?: string }) {
-  const [before, setBefore] = useState(justAfter(person.last_seen_at));
+  const [shown, setShown] = useState(0);
   const [events, setEvents] = useState<StoredEvent[]>([]);
-  const { data, error, loading, reload } = useLoad(`${project} ${before}`, (signal) =>
-    askEvents(project, { personId: person.distinct_ids[0], after: justBefore(person.first_seen_at), before, limit: PAGE }, signal));
+  const { data, error, loading, reload } = useLoad(`${project} ${shown}`, (signal) =>
+    askEvents(project, { personId: person.distinct_ids[0], after: justBefore(person.first_seen_at), before: justAfter(person.last_seen_at), limit: PAGE, offset: shown }, signal));
   useEffect(() => {
-    // pages overlap by a millisecond, so events of the same moment are not lost between two
+    // an event that arrives late moves the others to a later page, so they can come twice
     if (data) setEvents((old) => { const seen = new Set(old.map((e) => e.uuid + e.timestamp)); return [...old, ...data.events.filter((e) => !seen.has(e.uuid + e.timestamp))]; });
   }, [data]);
   return (
@@ -152,7 +152,7 @@ function Timeline({ project, person, signup }: { project: number; person: Person
       <Events events={events} signup={signup} own={person.distinct_ids[0]} />
       {error ? <Notice kind="error" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>
         : loading && !events.length ? <Notice kind="loading">Loading</Notice>
-          : data?.more && <div className="mf-row"><Button busy={loading} onClick={() => setBefore(justAfter(events.at(-1)!.timestamp))}>{loading ? 'Loading' : 'Show earlier events'}</Button></div>}
+          : data?.more && <div className="mf-row"><Button busy={loading} onClick={() => setShown(shown + PAGE)}>{loading ? 'Loading' : 'Show earlier events'}</Button></div>}
     </>
   );
 }

@@ -123,7 +123,8 @@ function Tile({ project, range, view, insight, chart, stage, onChange }: TilePro
   const loaded = useChart(project.id, both, range);
   const path = inProject(project.id, `/insights/${insight.id}/`);
   const menu = <Menu more label={`Options for ${insight.name}`} items={[
-    { label: 'Open in Explore', onSelect: () => go(`/p/${project.id}/explore?${writeExploration({ chart: both, dates: view.dates, insight: insight.id })}`) },
+    // without the board's filters, or saving there would make them the chart's own
+    { label: 'Open in Explore', onSelect: () => go(`/p/${project.id}/explore?${writeExploration({ chart, dates: view.dates, insight: insight.id })}`) },
     { label: 'Rename', onSelect: () => setAsk('rename') },
     { label: 'Delete', danger: true, onSelect: () => setAsk('delete') },
   ]} />;
