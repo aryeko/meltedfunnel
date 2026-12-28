@@ -77,6 +77,8 @@ services:
       # Creates one project on first start. The token sends events, the key reads.
       DEV_PROJECT_TOKEN: mf_dev_token
       DEV_PROJECT_READ_KEY: mf_dev_read_key
+      # 1 adds a second project with 26 weeks of made-up events. Its key is mf_demo_read_key.
+      DEMO_DATA: ${DEMO_DATA:-0}
     ports:
       # Only a benchmark client on another machine needs a different address here.
       - "${SERVER_BIND:-127.0.0.1}:8000:8000"

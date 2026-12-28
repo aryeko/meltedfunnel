@@ -36,6 +36,11 @@ You need Docker.
 docker compose up -d --build
 ```
 
+To look around with made-up data first, start it with `DEMO_DATA=1 docker compose up -d --build`.
+This adds a project with the last 26 weeks of a small app, once. `docker compose logs server`
+shows its ID, which is 2 on a new install, and its read key is `mf_demo_read_key`. Nothing else
+can be sent to it.
+
 Send an event:
 
 ```bash
