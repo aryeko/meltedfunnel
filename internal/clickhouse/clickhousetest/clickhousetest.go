@@ -17,12 +17,15 @@ import (
 )
 
 // NewDatabase creates an empty database, dropped when the test ends, and returns
-// its URL. Without TEST_CLICKHOUSE_URL the test is skipped. If that has several addresses,
-// the database is created on each server.
+// its URL. Without TEST_CLICKHOUSE_URL the test is skipped, or fails in CI. If that has several
+// addresses, the database is created on each server.
 func NewDatabase(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("TEST_CLICKHOUSE_URL")
 	if base == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("TEST_CLICKHOUSE_URL is not set, so this would test nothing")
+		}
 		t.Skip("TEST_CLICKHOUSE_URL is not set; run make test")
 	}
 	name := "test_" + strings.ReplaceAll(uuid.New().String(), "-", "")

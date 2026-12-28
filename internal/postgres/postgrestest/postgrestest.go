@@ -14,11 +14,14 @@ import (
 )
 
 // NewDatabase creates an empty database, dropped when the test ends, and returns
-// its URL. Without TEST_DATABASE_URL the test is skipped.
+// its URL. Without TEST_DATABASE_URL the test is skipped, or fails in CI.
 func NewDatabase(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("TEST_DATABASE_URL is not set, so this would test nothing")
+		}
 		t.Skip("TEST_DATABASE_URL is not set; run make test")
 	}
 	ctx := t.Context()

@@ -9,7 +9,7 @@ SEED ?= 1
 export BENCH_USER := $(shell id -u):$(shell id -g)
 
 .DEFAULT_GOAL := help
-.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test test-copies e2e check
+.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test cover test-copies e2e check
 
 help: ## List these commands
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -56,9 +56,15 @@ load: up ## Load EVENTS benchmark events and check the answers. REPLACE=1 delete
 verify: ## Check the server's answers for the loaded data. Needs KEEP_WEEKS=0, as load sets it
 	docker compose run --rm bench verify
 
-test: ## Run the tests, each in its own temporary database
+test: ## Run the tests, each in its own temporary database. ARGS goes to go test
 	docker compose up -d --wait postgres clickhouse
-	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(CLICKHOUSE_URL) go test -count=1 -race ./...
+	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(CLICKHOUSE_URL) go test -count=1 -race $(ARGS) ./...
+
+COVER_MIN = 80
+cover: ## Run the tests, and fail if they run less than COVER_MIN % of the server's code
+	$(MAKE) test ARGS="-coverpkg=./... -coverprofile=cover.out"
+	@grep -vE '/bench/|test/' cover.out > cover-server.out
+	@go tool cover -func=cover-server.out | awk '/^total:/ { print "The tests run " $$3 " of the server'"'"'s code. At least $(COVER_MIN)% is needed."; exit $$3 + 0 < $(COVER_MIN) }'
 
 test-copies: ## Run the tests with two ClickHouse servers. Stops the server first
 	$(COPIES) stop server
@@ -68,7 +74,9 @@ test-copies: ## Run the tests with two ClickHouse servers. Stops the server firs
 e2e: ## Test the dashboard in a browser. Needs a server with DEMO_DATA=1 and the same ADMIN_PASSWORD
 	cd web && npm run e2e
 
-check: ## Check formatting and types, and run the dashboard's unit tests. Needs npm ci in web/
+check: ## Check formatting, types and common mistakes, and run the dashboard's unit tests. Needs npm ci in web/
 	test -z "$$(gofmt -l .)"
+	go mod tidy -diff
 	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 	cd web && npm run check && npm test
