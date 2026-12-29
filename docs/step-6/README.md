@@ -7,11 +7,13 @@ were no faster than one server with the same hardware. Why copies came first is 
 **Results:**
 
 - **Losing a server:** at 12,800 events per second with 16 clients querying, each server was killed once for
-  30 seconds. No event was lost or doubled, no query failed, and charts were at most 10.6 seconds behind.
-- **At 300M events, one server misses the 1 s limit** for the funnel, weekly users and retention, even alone.
-  Twice the hardware saves only the funnel, in one server or in two shards.
-- **Less work beats more servers:** a small table with one row for each ID and week answers weekly users in
-  0.29 s and retention in 0.60 s, on one server. It is a trial and not part of the product yet.
+  30 seconds, in two runs. No event was lost or doubled, no query failed, and charts were at most 10.6 seconds
+  behind.
+- **At 300M events, one server missed the 1 s limit** for the funnel, weekly users and retention, even alone.
+  Twice the hardware saved only the funnel, in one server or in two shards.
+- **Less work beat more servers:** a small table with one row for each ID and week now answers weekly users in
+  0.28 s and retention in 0.61 s, on one server. Keeping it up to date costs almost nothing.
+- **Still over 1 s at 300M events:** the funnel (1.25 s), and both weekly charts when four people ask at once.
 
 ## Setup
 
@@ -33,6 +35,8 @@ and Postgres 1 GB. **Every result is one run unless marked.** All servers share 
 lies between them.
 
 ## Losing a server
+
+These runs are from before the small table. [With it](#while-events-arrive), a server was killed again.
 
 10M events, then 12,800 new ones per second for 3 minutes while 16 clients ask the four questions of earlier
 steps.
@@ -163,22 +167,66 @@ the bigger node, because nothing was written to disk on the way.
 ## Less work instead of more servers
 
 Weekly users and retention only ask who was there in which week. But they read every event, and an ID has
-about ten in a week. [A table](activity/) with one row for each ID and week keeps the days and the event
-names. At 300M events it has 31M rows and takes 635 MB, 2.7% of the events' size. Median / p99 of 100 runs
-with one client:
+about ten in a week. The table [`activity`](../../internal/clickhouse/activity.sql) has one row for each ID and
+week, with the days and the names of the events. A [trial by hand](activity/) came first, then it was built:
 
-| | One node, from events | One node, from the small table | Bigger node, from the small table |
-|---|---|---|---|
-| Active users per week | 1.59 / **1.71 s** | 0.29 / 0.32 s | 0.13 / 0.15 s |
-| Retention, 13 weeks | 2.60 / **2.72 s** | 0.60 / 0.64 s | 0.41 / 0.43 s |
+- **New events:** ClickHouse adds each batch to it with a materialized view. Adding a batch twice changes
+  nothing, so a batch that was cut off is simply repeated.
+- **Older events:** the server adds them in the background, month by month. Charts read the events until that is
+  done.
+- **Two copies:** each server has the view, and ClickHouse copies the rows.
 
-The answers are the same. **What this does not show:** the table was filled at once, in 48 seconds, and then
-merged. Keeping it up to date while events arrive was not tried. Charts with a filter on a property, and
-funnels, still need the events.
+### One question at a time
+
+One node with 4 CPUs, 100 warm runs. Median / p99, or the median alone where fewer than 100 answers came back.
+
+| | From events | From the small table |
+|---|---|---|
+| Active users per week, 300M | **1.61 s** | 0.28 / 0.33 s |
+| Retention, 300M | **2.59 s** | 0.61 / 0.70 s |
+| Active users per week, 100M | 417 / 488 ms | 65 / 178 ms |
+| Retention, 100M | 569 / 636 ms | 131 / 282 ms |
+
+At 300M events it has 31.4M rows and takes 670 MB, 2.7% of the events' size. Filling it took 49 s, and 17 s at
+100M, with nothing else going on. It was compared with the events for every ID and week, and no row was wrong.
+
+### Four people at once
+
+| | 100M | 300M |
+|---|---|---|
+| Active users per week | 0.39 / 0.60 s | 1.70 / **2.73 s** |
+| Retention | 0.89 / **1.19 s** | 4.27 / **5.40 s** |
+
+**This still misses the limit,** and the CPU is full. At 300M events, each query also costs more CPU than alone,
+which is not explained yet. The dashboard's cache helps when people open the same board.
+
+### While events arrive
+
+10M events, then 12,800 new ones per second: 3 minutes alone, and 3 minutes with 16 clients that ask five
+questions, retention among them. Two runs each, taking turns.
+
+| | Without the table | With it |
+|---|---|---|
+| Events lost or doubled, of 4.6M | 0 / 0 | 0 / 0 |
+| Copying a batch to ClickHouse, without queries, median | 50 / 48 ms | 59 / 59 ms |
+| ClickHouse's CPU, without queries | 0.21 / 0.20 | 0.21 / 0.21 |
+| Ingest p99, 16 clients | 10.8 / 9.3 ms | 9.4 / 8.7 ms |
+| Queries answered | 5,959 / 6,034 | **18,434 / 18,612** |
+| Active users per week, p99 | 779 / 788 ms | 201 / 202 ms |
+| Retention, p99 | 886 / 886 ms | 265 / 265 ms |
+
+**The table costs about 10 ms per batch, and three times as many queries get an answer.** The other three
+questions do not use it, but got faster too, probably because the weekly ones leave them more CPU.
+
+With two copies, each killed once for 30 seconds under the same load, again nothing was lost, doubled or
+refused. Charts were at most 2.1 s behind, and the table was right on both servers. That is one run, so it does
+not show that the 10.6 s from before are gone.
+
+**What still reads the events:** funnels, and charts with a filter on a property.
 
 ```bash
-docs/step-6/activity/time.sh docker exec -i meltedfunnel-clickhouse-1 clickhouse \
-  --user meltedfunnel --password meltedfunnel --database meltedfunnel
+export COMPOSE_FILE=compose.yaml:docs/step-6/limits.yaml BENCH_CPUS=2 REPEATS=1 RATE=12800 STAGE=180s CLIENTS=16
+EVENTS=10000000 QUERIES=trend,unique_users,breakdown,timeline,retention bench/run.sh mixed
 ```
 
 ## What was decided
@@ -189,7 +237,7 @@ docs/step-6/activity/time.sh docker exec -i meltedfunnel-clickhouse-1 clickhouse
 | ... queries work again within 10 s | None failed | Holds |
 | ... ingest p99 stays within 250 ms | 435 ms with two failures, 37 ms without, 10 to 468 ms on one node | Not clear |
 | Four funnels at once at 100M pass 1 s | 3 steps: 0.82 s. Longer ones: up to 3.3 s | Only the shortest |
-| Shards stay if they pass where one node fails at 300M | Weekly users and retention still fail | **Dropped** |
+| Shards stay if they pass where one node fails at 300M | Weekly users and retention still fail | **Dropped**, for a small table |
 
 Arye chose to skip the predictions for this step.
 
@@ -198,6 +246,8 @@ Arye chose to skip the predictions for this step.
 - **Postgres is still a single server.** While it is down, no new events are accepted.
 - **Copies on one machine** protect against a lost container or volume, not a lost machine.
 - **Going back to one server** has no tool.
+- **Memory at 300M events is tight.** One node used up to 7.8 of its 8 GB, and once also at 100M for a few
+  seconds, which no query explains.
 - **Not measured:** a real network between servers, separate disks, replacing a server at 100M events or more,
   stopping a Keeper under load, and logins while a server is lost.
 
@@ -206,7 +256,8 @@ Arye chose to skip the predictions for this step.
 [reports/](reports/) has the `report.json` of every run above, named by start time in UTC. The runs at 10M are
 from commit `3338b3f`, the others from `d1df123`, and the shards and runs with 3,000 MB from `adb2c37`, and
 those looking for the pauses from `374409e`. The queries and tables are the same in all of them. The trial of
-the small table is in the two text files.
+the small table is in `activity-one-node.txt` and `activity-bigger-node.txt`. The runs with the table that was built are from
+`5ea2866`, and those without it next to them from `0a7661a`.
 
 | Runs | Reports |
 |---|---|
@@ -219,3 +270,10 @@ the small table is in the two text files.
 | 300M, one node | `133653`, `134925` |
 | 300M, bigger node, and with 3,000 MB per query | `140325`, `141406`, `153455` |
 | 300M, two shards | `150409`, `152115` |
+| Small table, 300M, one and four clients | `062639`, `084135` |
+| Small table, 100M, one and four clients | `084656`, `085038` |
+| 10M with the small table, and without | `075104`, `080932`, and `080021`, `081848` |
+| 10M, two copies with the small table, each killed once | `082814` |
+| Small table, disturbed by other work on the Mac and repeated | `063635`, `064648`, `065126`, `065501`, `072419`, `073326` |
+
+`activity-fill-*.txt` has the time for each month, and `activity-check-10m.txt` the comparison with the events.
