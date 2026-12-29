@@ -133,8 +133,9 @@ func TestCopiesASingleServer(t *testing.T) {
 	for name, second := range map[string]bool{"first server": false, "second server": true} {
 		t.Run(name, func(t *testing.T) {
 			for _, server := range servers {
-				exec(t, server, "DROP TABLE IF EXISTS events_v2 SYNC")
-				exec(t, server, "DROP TABLE IF EXISTS person_links SYNC")
+				for _, table := range []string{"activity_view", "activity", "activity_filled", "events_v2", "person_links"} {
+					exec(t, server, "DROP TABLE IF EXISTS "+table+" SYNC")
+				}
 			}
 			old := 0
 			if second {
@@ -145,6 +146,11 @@ func TestCopiesASingleServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			insert(t, single, "a:1", 0, 100)
+			if second { // it is from before there was a table activity
+				exec(t, servers[old], "DROP TABLE activity_view SYNC")
+				exec(t, servers[old], "DROP TABLE activity SYNC")
+				exec(t, servers[old], "DROP TABLE activity_filled SYNC")
+			}
 			if second { // as if the upgrade was cut off at its worst moment
 				exec(t, servers[old], "DETACH TABLE events_v2 SYNC")
 			}
@@ -158,6 +164,12 @@ func TestCopiesASingleServer(t *testing.T) {
 			insert(t, store, "a:2", 100, 50)
 			for _, server := range servers {
 				eventually(t, server, "events_v2", 150)
+			}
+			if err := store.FillActivity(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, server := range servers { // all events are of one person in one week
+				eventually(t, server, "activity FINAL", 1)
 			}
 		})
 	}

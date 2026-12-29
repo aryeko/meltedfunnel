@@ -30,6 +30,14 @@ const (
 	copyTimeout = 5 * time.Second
 )
 
+// copiedTables are the tables that the servers copy between them. The view that fills activity
+// is on each server, and only sees what is inserted there.
+var copiedTables = []struct{ name, sql string }{
+	{"events_v2", schema}, {"person_links", linksSchema}, {"activity", activitySchema}, {"activity_filled", activityFilledSQL},
+}
+
+const tableNames = `('events_v2', 'person_links', 'activity', 'activity_filled')`
+
 // ErrCopyMissing means that a batch may be on one server only, and can still reach the others.
 var ErrCopyMissing = errors.New("a ClickHouse server may have events that others do not have yet")
 
@@ -76,14 +84,16 @@ func (s *Store) check(ctx context.Context) {
 	for _, n := range s.nodes {
 		all.Go(func() {
 			state := int32(down)
-			var tables, delay, missing uint64
-			err := n.checks.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)) FROM system.replicas
-				WHERE database = currentDatabase() AND table IN ('events_v2', 'person_links')`).Scan(&tables, &delay, &missing)
+			var tables, delay, missing, views uint64
+			err := n.checks.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)),
+				(SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'activity_view') FROM system.replicas
+				WHERE database = currentDatabase() AND table IN `+tableNames).Scan(&tables, &delay, &missing, &views)
+			created := int(tables) == len(copiedTables) && views == 1
 			switch {
 			case err != nil:
 			// The delay counts from when a part was written. One that was merged just now looks
 			// new even if its events are old, so a server that was not ready has to fetch all.
-			case tables == 2 && time.Duration(delay)*time.Second <= maxDelay && (missing == 0 || n.state.Load() == ready):
+			case created && time.Duration(delay)*time.Second <= maxDelay && (missing == 0 || n.state.Load() == ready):
 				state = ready
 			default:
 				state = behind
@@ -91,10 +101,10 @@ func (s *Store) check(ctx context.Context) {
 			if outer.Err() != nil {
 				return
 			}
-			n.empty.Store(err == nil && tables < 2)
+			n.empty.Store(err == nil && !created)
 			if state == ready {
 				n.complete.Store(true)
-			} else if err != nil || tables < 2 {
+			} else if err != nil || !created {
 				n.complete.Store(false)
 			}
 			n.become(state, err)
@@ -229,11 +239,11 @@ func (s *Store) createCopies(ctx context.Context) error {
 	for _, n := range s.nodes {
 		var old, plain, replicated uint64
 		if err := n.conn.QueryRow(ctx, `SELECT countIf(engine = 'old'), countIf(engine != 'old' AND engine NOT LIKE 'Replicated%'), countIf(engine LIKE 'Replicated%') FROM (
-				SELECT engine FROM system.tables WHERE database = currentDatabase() AND name IN ('events_v2', 'person_links')
+				SELECT engine FROM system.tables WHERE database = currentDatabase() AND name IN `+tableNames+`
 				UNION ALL -- of an older version
 				SELECT 'old' FROM system.tables WHERE database = currentDatabase() AND name = 'events'
 				UNION ALL -- left by a conversion that was cut off
-				SELECT 'detached' FROM system.detached_tables WHERE database = currentDatabase() AND table IN ('events_v2', 'person_links')
+				SELECT 'detached' FROM system.detached_tables WHERE database = currentDatabase() AND table IN `+tableNames+`
 			)`).Scan(&old, &plain, &replicated); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", n.addr, err))
 			continue
@@ -245,7 +255,7 @@ func (s *Store) createCopies(ctx context.Context) error {
 		switch {
 		case plain > 0:
 			single = append(single, n)
-		case replicated == 2:
+		case int(replicated) == len(copiedTables):
 			copied = append(copied, n)
 		default:
 			empty = append(empty, n)
@@ -276,18 +286,23 @@ func (s *Store) createCopies(ctx context.Context) error {
 			return fmt.Errorf("create tables on %s: %w", n.addr, err)
 		}
 	}
+	for _, n := range slices.Concat(single, copied, empty) {
+		if err := n.conn.Exec(ctx, activityViewSQL); err != nil {
+			return fmt.Errorf("create the view on %s: %w", n.addr, err)
+		}
+	}
 	s.check(ctx)
-	return nil
+	return s.markIfEmpty(ctx)
 }
 
 // createTables creates the tables on an empty server, which then fetches all events. If it
 // replaces one whose disk was lost, Keeper must forget the old one first.
 func (n *node) createTables(ctx context.Context) error {
-	for table, sql := range map[string]string{"events_v2": schema, "person_links": linksSchema} {
-		sql = strings.Replace(sql, "ENGINE = ", "ENGINE = Replicated", 1)
+	for _, t := range copiedTables {
+		sql := strings.Replace(t.sql, "ENGINE = ", "ENGINE = Replicated", 1)
 		err := n.conn.Exec(ctx, sql)
 		if e, ok := errors.AsType[*clickhouse.Exception](err); ok && e.Code == codeReplicaExists {
-			if err := n.forget(ctx, table); err != nil {
+			if err := n.forget(ctx, t.name); err != nil {
 				return err
 			}
 			err = n.conn.Exec(ctx, sql)
@@ -315,29 +330,40 @@ func (n *node) forget(ctx context.Context, table string) error {
 // convert turns the tables of a single server into the first copy, without rewriting events.
 // It can be repeated if it was cut off.
 func (n *node) convert(ctx context.Context) error {
-	for table, sql := range map[string]string{"events_v2": schema, "person_links": linksSchema} {
-		var detached uint64
-		if err := n.conn.QueryRow(ctx, `SELECT count() FROM system.detached_tables
-			WHERE database = currentDatabase() AND table = $1`, table).Scan(&detached); err != nil {
+	detached := map[string]bool{}
+	names, err := collect(ctx, n.conn, func(rows driver.Rows) (t string, err error) { return t, rows.Scan(&t) },
+		"SELECT table FROM system.detached_tables WHERE database = currentDatabase()")
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		detached[name] = true
+	}
+	// First create what an older version did not have, so that a conversion that is cut off
+	// always leaves a table that shows it.
+	for _, t := range copiedTables {
+		if detached[t.name] {
+			continue
+		}
+		if err := n.conn.Exec(ctx, t.sql); err != nil {
 			return err
 		}
-		if detached == 0 {
-			if err := n.conn.Exec(ctx, sql); err != nil { // a database from before step 5 has no links
-				return err
-			}
+	}
+	for _, t := range copiedTables {
+		if !detached[t.name] {
 			var engine string
-			if err := n.conn.QueryRow(ctx, "SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = $1", table).Scan(&engine); err != nil {
+			if err := n.conn.QueryRow(ctx, "SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = $1", t.name).Scan(&engine); err != nil {
 				return err
 			}
 			if strings.HasPrefix(engine, "Replicated") {
 				continue
 			}
-			slog.Info("preparing a ClickHouse table for copies", "server", n.addr, "table", table)
-			if err := n.conn.Exec(ctx, "DETACH TABLE "+table+" SYNC"); err != nil {
+			slog.Info("preparing a ClickHouse table for copies", "server", n.addr, "table", t.name)
+			if err := n.conn.Exec(ctx, "DETACH TABLE "+t.name+" SYNC"); err != nil {
 				return err
 			}
 		}
-		if err := n.conn.Exec(ctx, "ATTACH TABLE "+table+" AS REPLICATED"); err != nil {
+		if err := n.conn.Exec(ctx, "ATTACH TABLE "+t.name+" AS REPLICATED"); err != nil {
 			return err
 		}
 	}
@@ -348,7 +374,7 @@ func (n *node) convert(ctx context.Context) error {
 // Keeper lost its data. While Keeper is down it returns an error.
 func (n *node) restore(ctx context.Context) error {
 	tables, err := collect(ctx, n.conn, func(rows driver.Rows) (t string, err error) { return t, rows.Scan(&t) },
-		`SELECT table FROM system.replicas WHERE database = currentDatabase() AND is_readonly AND table IN ('events_v2', 'person_links')`)
+		`SELECT table FROM system.replicas WHERE database = currentDatabase() AND is_readonly AND table IN `+tableNames)
 	if err != nil {
 		return err
 	}

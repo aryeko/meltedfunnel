@@ -85,6 +85,13 @@ func (s *Store) Funnel(ctx context.Context, projectID int64, steps []string, win
 // with any event. A first time before the range must be known too, so it reads this event
 // from all of history.
 func RetentionQuery(projectID int64, event string, from, to time.Time, filters []Filter) Query {
+	if len(filters) == 0 {
+		return retentionQuery(projectID, event, from, to)
+	}
+	return retentionFromEvents(projectID, event, from, to, filters)
+}
+
+func retentionFromEvents(projectID int64, event string, from, to time.Time, filters []Filter) Query {
 	matching, args := where(filters, projectID, day(from), day(to), event)
 	return Query{`
 SELECT first_week, week, count() FROM (
@@ -108,9 +115,15 @@ func (s *Store) Retention(ctx context.Context, projectID int64, event string, fr
 		first, week time.Time
 		people      uint64
 	}
+	q := RetentionQuery(projectID, event, from, to, filters)
+	if filled, err := s.ActivityFilled(ctx); err != nil {
+		return nil, err
+	} else if !filled {
+		q = retentionFromEvents(projectID, event, from, to, filters)
+	}
 	cells, err := ask(ctx, s, metrics.QueryRetention, func(rows driver.Rows) (c cell, err error) {
 		return c, rows.Scan(&c.first, &c.week, &c.people)
-	}, RetentionQuery(projectID, event, from, to, filters))
+	}, q)
 	weeks := func(from, to time.Time) int { return int(to.Sub(from) / (7 * 24 * time.Hour)) }
 	n := weeks(from, to)
 	table := make([][]int64, n)

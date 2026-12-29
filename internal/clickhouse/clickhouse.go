@@ -42,6 +42,8 @@ type Store struct {
 	metrics   *metrics.Metrics
 	stop      func()      // ends the checks, if there are any
 	converted atomic.Bool // whether no events are left in the old table
+	// Whether the table activity covers all events.
+	activityFilled atomic.Bool
 }
 
 // Open prepares a pool. It does not wait for a connection, so a server can start and store
@@ -127,7 +129,12 @@ func (s *Store) CreateTables(ctx context.Context) error {
 	if err := s.nodes[0].conn.Exec(ctx, schema); err != nil {
 		return err
 	}
-	return s.nodes[0].conn.Exec(ctx, linksSchema)
+	for _, sql := range []string{linksSchema, activitySchema, activityFilledSQL, activityViewSQL} {
+		if err := s.nodes[0].conn.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	return s.markIfEmpty(ctx)
 }
 
 // Truncate deletes all events and links.
@@ -137,8 +144,10 @@ func (s *Store) Truncate(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.exec(ctx, "TRUNCATE TABLE events_v2"); err != nil {
-		return err
+	for _, sql := range []string{"TRUNCATE TABLE events_v2", "TRUNCATE TABLE activity"} {
+		if err := s.exec(ctx, sql); err != nil {
+			return err
+		}
 	}
 	return s.DeleteLinks(ctx)
 }
@@ -169,6 +178,8 @@ func (s *Store) insert(ctx context.Context, table string, settings clickhouse.Se
 	// someone changes between two attempts.
 	settings["async_insert"], settings["max_insert_threads"] = 0, 1
 	settings["min_insert_block_size_rows"], settings["min_insert_block_size_bytes"] = 1<<20, 256<<20
+	// The table activity gets a repeated batch too, in case it does not have it yet.
+	settings["deduplicate_blocks_in_dependent_materialized_views"] = 1
 	// Wrong clocks can spread one batch over all 192 months.
 	settings["max_partitions_per_insert_block"] = 0
 	batch, err := n.conn.PrepareBatch(clickhouse.Context(ctx, clickhouse.WithSettings(settings)),

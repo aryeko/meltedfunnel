@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
@@ -71,6 +72,11 @@ func (w *Worker) work(ctx context.Context) error {
 	if err := w.checkLinks(ctx, source); err != nil {
 		return err
 	}
+	filling, stop := context.WithCancel(ctx)
+	var filled sync.WaitGroup
+	filled.Go(func() { w.fillActivity(filling) })
+	defer filled.Wait()
+	defer stop()
 	b, err := source.Unfinished(ctx)
 	if err != nil {
 		return err
@@ -99,6 +105,19 @@ func (w *Worker) work(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+	}
+}
+
+// fillActivity adds older events to the table for weekly users and retention while new ones are
+// copied. Until it is done, queries read the events instead.
+func (w *Worker) fillActivity(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := w.To.FillActivity(ctx)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		slog.Error("adding older events for weekly users and retention failed, trying again soon", "error", err)
+		wait(ctx, retryAfter)
 	}
 }
 

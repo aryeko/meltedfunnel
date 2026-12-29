@@ -17,6 +17,8 @@ type Info struct {
 	Parts    uint64            `json:"parts"` // files that a query must read, until they are merged
 	Bytes    uint64            `json:"bytes"`
 	Columns  map[string]uint64 `json:"column_bytes"` // compressed
+	// The size of the table for weekly users and retention, which Bytes leaves out.
+	ActivityBytes uint64 `json:"activity_bytes"`
 }
 
 // Describe returns the state of the database now, or of one copy.
@@ -26,6 +28,10 @@ func (s *Store) Describe(ctx context.Context) (*Info, error) {
 	if err := conn.QueryRow(ctx, `SELECT version(), sum(rows), count(), sum(bytes_on_disk) FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'events_v2'`).
 		Scan(&info.Version, &info.Events, &info.Parts, &info.Bytes); err != nil {
+		return nil, err
+	}
+	if err := conn.QueryRow(ctx, `SELECT sum(bytes_on_disk) FROM system.parts
+		WHERE active AND database = currentDatabase() AND table = 'activity'`).Scan(&info.ActivityBytes); err != nil {
 		return nil, err
 	}
 	type pair struct{ name, value string }

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -297,6 +298,7 @@ func TestFilters(t *testing.T) {
 	trend(where("is_not", "US"), 5, `[1,1,0,2,1]`)
 	trend(where("is_not", "US", "is_not", "IL"), 3, `[0,0,0,2,1]`)
 	trend(where("exact", "US", "exact", "IL"), 0, `[0,0,0,0,0]`)
+	trend(where(slices.Repeat([]string{"exact", "US"}, 20)...), 2, `[1,1,0,0,0]`) // the most that a query can have
 
 	expect(t, h, trends("2026-10-04", "2026-10-21", users+","+where("exact", "IL")), `{"hasMore":false,"results":[{"label":"All events","count":3,
 		"days":["2026-09-28","2026-10-05","2026-10-12","2026-10-19"],"data":[1,1,0,1]}]}`)
@@ -306,6 +308,12 @@ func TestFilters(t *testing.T) {
 	}
 	expect(t, h, trends("2026-10-04", "2026-10-09", fmt.Sprintf(country, 10)+","+where("is_not", "US")),
 		`{"hasMore":false,"results":[`+row(postgres.NoValue, 3)+`,`+row("IL", 2)+`,`+row("FR", 1)+`]}`)
+
+	for _, limit := range []int{1, 100} { // the least and the most
+		if w := post(t.Context(), h, "1", "Bearer key_1", trends("2026-10-04", "2026-10-09", fmt.Sprintf(country, limit))); w.Code != http.StatusOK {
+			t.Errorf("breakdown_limit %d: %d %s", limit, w.Code, w.Body)
+		}
+	}
 
 	// Every step must match. Only Bob signs up in time, and he does both in France.
 	funnel := func(filter string, viewed, signedUp int) {
@@ -451,12 +459,16 @@ func TestRejects(t *testing.T) {
 		{"other interval", "", "", trends("2026-10-04", "2026-10-08", `"interval":"hour",`+views), 400, "invalid_input", "interval day"},
 		{"other row expected", "", "", strings.Replace(trends("2026-10-04", "2026-10-08", fmt.Sprintf(country, 10)), "true", "false", 1), 400, "invalid_input", "hide_other"},
 		{"breakdown limit", "", "", trends("2026-10-04", "2026-10-08", fmt.Sprintf(country, 0)), 400, "invalid_input", "breakdown_limit"},
+		{"breakdown limit too high", "", "", trends("2026-10-04", "2026-10-08", fmt.Sprintf(country, 101)), 400, "invalid_input", "breakdown_limit"},
+		{"too many filters", "", "", trends("2026-10-04", "2026-10-08", views+","+where(slices.Repeat([]string{"exact", "US"}, 21)...)), 400, "invalid_input", "at most 20 filters"},
 		{"relative date", "", "", trends("-7d", "2026-10-08", views), 400, "invalid_input", "YYYY-MM-DD"},
 		{"dates reversed", "", "", trends("2026-10-08", "2026-10-04", views), 400, "invalid_input", "dateRange"},
 		{"too many days", "", "", trends("1900-01-01", "2026-10-04", views), 400, "invalid_input", "dateRange"},
 		{"NUL", "", "", trends("2026-10-04", "2026-10-08", `"series":[{"kind":"EventsNode","event":"a\u0000"}]`), 400, "invalid_input", "NUL"},
 		{"other column", "", "", strings.Replace(bob, `"uuid"`, `"*"`, 1), 400, "invalid_input", "select"},
 		{"other filter", "", "", strings.Replace(bob, `"exact"`, `"icontains"`, 1), 400, "invalid_input", "filter"},
+		{"filter on another key", "", "", strings.Replace(bob, `"key":"distinct_id"`, `"key":"country"`, 1), 400, "invalid_input", "distinct_id exact"},
+		{"filter of another type", "", "", strings.Replace(bob, `"event_metadata"`, `"event"`, 1), 400, "invalid_input", "distinct_id exact"},
 		{"no range", "", "", strings.Replace(bob, "2026-10-01T00:00:00Z", "", 1), 400, "invalid_input", "after and before"},
 		{"events limit", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"limit":101`), 400, "invalid_input", "limit"},
 		{"events offset", "", "", events("bob", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", `,"offset":-1`), 400, "invalid_input", "offset"},

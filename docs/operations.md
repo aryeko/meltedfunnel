@@ -71,6 +71,11 @@ uses, because files that it merges meanwhile are only deleted later. Until it is
 return `503`. New events are accepted and show up afterwards. There is no way back to the older
 version, so make a backup of both databases first.
 
+**From a version without the table `activity`:** the server fills this small table from the events in
+ClickHouse, while it takes new events and answers queries. Weekly users and retention are as
+slow as before until its log says `weekly users and retention are fast from now on`. If it is
+stopped, it goes on with the next start.
+
 The upgrade notes for older versions are in the write-ups of [step 4](step-4/README.md#upgrading) and
 [step 5](step-5/README.md#upgrading). Step 4 also says what to do [when copying to ClickHouse
 stops](step-4/README.md#when-copying-stops).
