@@ -1,0 +1,31 @@
+Filling the table, one ClickHouse server, 5ea2866. Columns: end of the INSERT, seconds, peak memory, rows read, parts spilled to disk, CPU seconds.
+2026/12/29 06:18:46 INFO adding events to the table for weekly users and retention month=202606 number=1 of=4
+2026/12/29 06:18:47 INFO adding events to the table for weekly users and retention month=202607 number=2 of=4
+2026/12/29 06:19:03 INFO adding events to the table for weekly users and retention month=202608 number=3 of=4
+2026/12/29 06:19:20 INFO adding events to the table for weekly users and retention month=202609 number=4 of=4
+2026/12/29 06:19:35 INFO weekly users and retention are fast from now on
+1. │ 2026-12-29 06:18:47 │ QueryFinish │  0.8 │ 414.83 MiB │   3333333 │      0 │   0.9 │                      │
+2. │ 2026-12-29 06:19:03 │ QueryFinish │ 16.7 │ 1.05 GiB   │ 103333334 │    115 │  24.8 │                      │
+3. │ 2026-12-29 06:19:20 │ QueryFinish │ 16.5 │ 1.12 GiB   │ 103333333 │    163 │  24.8 │                      │
+4. │ 2026-12-29 06:19:35 │ QueryFinish │ 14.7 │ 1.09 GiB   │  90959994 │    156 │  22.2 │                      │
+
+After the merges: table, rows, parts, bytes
+activity	31415998	3	670421453
+activity_filled	5	1	543
+events_v2	300959994	21	24805586368
+person_links	899978	1	7099073
+
+Compared with the events, for each project and week and ID
+clickhouse project 2 wrong/keys/only in events/only in activity: 0	8363901	0	0
+clickhouse project 3 wrong/keys/only in events/only in activity: 0	4273294	0	0
+clickhouse project 4 wrong/keys/only in events/only in activity: 0	2883315	0	0
+clickhouse project 5 wrong/keys/only in events/only in activity: 0	2181986	0	0
+clickhouse project 6 wrong/keys/only in events/only in activity: 0	1758563	0	0
+clickhouse project 7 wrong/keys/only in events/only in activity: 0	1473022	0	0
+clickhouse project 8 wrong/keys/only in events/only in activity: 0	1268998	0	0
+clickhouse project 9 wrong/keys/only in events/only in activity: 0	1115332	0	0
+clickhouse project 10 wrong/keys/only in events/only in activity: 0	995030	0	0
+clickhouse project 11 wrong/keys/only in events/only in activity: 0	898506	0	0
+clickhouse project 12 wrong/keys/only in events/only in activity: 0	818919	0	0
+clickhouse project 13 wrong/keys/only in events/only in activity: 0	753414	0	0
+CHECK clickhouse: 0 wrong of 31296171 keys; events 300959994, distinct keys in activity 31296171, rows 31415998
