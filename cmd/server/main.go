@@ -76,8 +76,9 @@ func run() error {
 		return err
 	}
 	defer store.Close()
-	// Two connections more than queries: one to copy events, one to spare.
-	columns, err := clickhouse.Open(os.Getenv("CLICKHOUSE_URL"), maxQueries+2, m)
+	// Three connections more than queries: one to copy events, one to fill the table for weekly
+	// users and retention, one to spare.
+	columns, err := clickhouse.Open(os.Getenv("CLICKHOUSE_URL"), maxQueries+3, m)
 	if err != nil {
 		return err
 	}

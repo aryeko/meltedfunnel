@@ -32,6 +32,13 @@ func (s *Store) EventsPerDay(ctx context.Context, projectID int64, event string,
 
 // UsersPerWeekQuery asks what UsersPerWeek returns.
 func UsersPerWeekQuery(projectID int64, from, to time.Time, filters []Filter) Query {
+	if len(filters) == 0 {
+		return usersPerWeekQuery(projectID, from, to)
+	}
+	return usersPerWeekFromEvents(projectID, from, to, filters)
+}
+
+func usersPerWeekFromEvents(projectID int64, from, to time.Time, filters []Filter) Query {
 	matching, args := where(filters, projectID, day(from), day(to))
 	return Query{`
 SELECT ` + weekSQL + ` AS week, uniqExact(` + personSQL + `)
@@ -43,7 +50,13 @@ GROUP BY week ORDER BY week`, args}
 // UsersPerWeek counts people with any event that matches all filters, from <= timestamp < to.
 // Weeks start on Monday. Both must be midnight in UTC.
 func (s *Store) UsersPerWeek(ctx context.Context, projectID int64, from, to time.Time, filters []Filter) ([]postgres.Bucket, error) {
-	return ask(ctx, s, metrics.QueryUniqueUsers, scanBucket, UsersPerWeekQuery(projectID, from, to, filters))
+	q := UsersPerWeekQuery(projectID, from, to, filters)
+	if filled, err := s.ActivityFilled(ctx); err != nil {
+		return nil, err
+	} else if !filled {
+		q = usersPerWeekFromEvents(projectID, from, to, filters)
+	}
+	return ask(ctx, s, metrics.QueryUniqueUsers, scanBucket, q)
 }
 
 // TopValuesQuery asks what TopValues returns.
