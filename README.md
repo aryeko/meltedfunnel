@@ -67,6 +67,17 @@ and 4 gave up half of that rate to keep storing events while they answer.
 All numbers were measured on one Apple M5 Max with Docker limits, so yours will differ. The
 [results page](docs/results.md) has them side by side, and says where steps can't be compared directly.
 
+## See why it broke
+
+Prometheus and Grafana have been part of the project since step 0. One dashboard puts the load, latency,
+Postgres, ClickHouse and the machine on the same time axis, with every benchmark run marked:
+
+<img alt="The top of the Grafana dashboard: peak rate, ingest and query p99, the benchmark runs on a timeline, and charts of load and latency below" src="docs/images/benchmark-dashboard.png">
+
+This is the top part, during a small trial at 800 events per second, not one of the results above. It's
+optional: `make observe` starts it at http://localhost:3000/d/meltedfunnel-run. Use it only on your own
+machine, because it [mounts the Docker socket](docs/operations.md).
+
 ## Break it yourself
 
 ```bash
