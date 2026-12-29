@@ -33,7 +33,7 @@ func WaitUntilCopied(ctx context.Context, databaseURL string) (time.Duration, er
 }
 
 // WaitUntilConverted waits until the server has moved all events of an older version to the
-// table for this one, which it does first.
+// tables for this one.
 func WaitUntilConverted(ctx context.Context, clickHouseURL string) error {
 	columns, err := clickhouse.Open(clickHouseURL, 1, metrics.New())
 	if err != nil {
@@ -43,8 +43,14 @@ func WaitUntilConverted(ctx context.Context, clickHouseURL string) error {
 	ctx, cancel := context.WithTimeout(ctx, maxCatchUp)
 	defer cancel()
 	for {
-		if old, err := columns.HasOldEvents(ctx); err != nil || !old {
+		old, err := columns.HasOldEvents(ctx)
+		if err != nil {
 			return err
+		}
+		if !old {
+			if filled, err := columns.ActivityFilled(ctx); err != nil || filled {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():

@@ -54,15 +54,17 @@ Median of a query that runs alone with warm caches. A query passes if its p99 is
 | At 100M events | Step 0 | Step 2 | Step 3 | Step 4 | Step 5 | Now |
 |---|---|---|---|---|---|---|
 | Events per day | **7.5 to 8.2 s** | **1.9 s** | 0.4 ms | 20 ms | | 18 ms |
-| Active users per week | **18.0 to 18.1 s** | **2.0 s** | 149 ms | 272 ms | 413 ms | 410 ms |
+| Active users per week | **18.0 to 18.1 s** | **2.0 s** | 149 ms | 272 ms | 413 ms | 65 ms |
 | Top countries | **7.9 to 9.2 s** | **8.7 s** | 0.4 ms | 359 ms | | 55 ms |
 | One user's latest events | **8.5 to 8.7 s** | 385 ms | 0.5 ms | 16 ms | | |
 | Top browsers, which no step counted in advance | | **8.7 to 10.9 s** | **7.2 to 7.7 s** | 377 ms | | 80 ms |
 | Funnel with 3 steps | | | | | 237 ms | 229 ms |
-| Weekly retention | | | | | 566 ms | 565 ms |
+| Weekly retention | | | | | 566 ms | 131 ms |
 
 Bold ones miss the limit. Empty cells have no number in the write-ups. Step 5 counts people instead of IDs, which
-costs weekly users some time. "Now" is after [properties were split by name](dashboard/README.md#second-fix-split-properties-and-a-join).
+costs weekly users some time. "Now" is after [properties were split by name](dashboard/README.md#second-fix-split-properties-and-a-join),
+and weekly users and retention have [a small table](https://github.com/aryeko/meltedfunnel/pull/34) with one row for each ID and week. Before it, they took 410 and
+565 ms.
 
 **Step 4 is slower than step 3 on the questions that step 3 counted in advance.** It was chosen for all the others,
 such as top browsers.
