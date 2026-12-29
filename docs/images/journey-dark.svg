@@ -1,21 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Events stored per second while 16 clients run queries</title><desc id="d">step 0: 250/s; step 1: 580/s; step 2: 580/s; step 3: 12,790/s; step 4: 12,800/s; step 5: 12,800/s of 12,800 sent</desc>
-<text x="0" y="18" font-size="15" font-weight="600" fill="#ededed">Events stored per second while 16 clients run queries</text><text x="760" y="18" text-anchor="end" font-size="13" fill="#a1a1a6">12,800 sent</text>
-<text x="0" y="54" font-size="14" font-weight="600" fill="#ededed">Step 0</text><text x="0" y="72" font-size="13" fill="#a1a1a6">One Postgres table, one insert per event</text>
-<rect x="360" y="42" width="400" height="28" rx="4" fill="#262629"/><rect x="360" y="42" width="7.8" height="28" rx="2" fill="#f0705f"/>
-<text x="774" y="61" font-size="14" font-weight="600" fill="#ededed">250/s</text>
-<text x="0" y="103" font-size="14" font-weight="600" fill="#ededed">Step 1</text><text x="0" y="121" font-size="13" fill="#a1a1a6">Two indexes</text>
-<rect x="360" y="91" width="400" height="28" rx="4" fill="#262629"/><rect x="360" y="91" width="18.1" height="28" rx="2" fill="#f0705f"/>
-<text x="774" y="110" font-size="14" font-weight="600" fill="#ededed">580/s</text>
-<text x="0" y="152" font-size="14" font-weight="600" fill="#ededed">Step 2</text><text x="0" y="170" font-size="13" fill="#a1a1a6">Many events in one commit</text>
-<rect x="360" y="140" width="400" height="28" rx="4" fill="#262629"/><rect x="360" y="140" width="18.1" height="28" rx="2" fill="#f0705f"/>
-<text x="774" y="159" font-size="14" font-weight="600" fill="#ededed">580/s</text>
-<text x="0" y="201" font-size="14" font-weight="600" fill="#ededed">Step 3</text><text x="0" y="219" font-size="13" fill="#a1a1a6">Totals, weekly partitions, 4 queries at once</text>
-<rect x="360" y="189" width="400" height="28" rx="4" fill="#262629"/><rect x="360" y="189" width="399.7" height="28" rx="4" fill="#6b93f5"/>
-<text x="774" y="208" font-size="14" font-weight="600" fill="#ededed">12,790/s</text>
-<text x="0" y="250" font-size="14" font-weight="600" fill="#ededed">Step 4</text><text x="0" y="268" font-size="13" fill="#a1a1a6">ClickHouse answers the queries</text>
-<rect x="360" y="238" width="400" height="28" rx="4" fill="#262629"/><rect x="360" y="238" width="400.0" height="28" rx="4" fill="#6b93f5"/>
-<text x="774" y="257" font-size="14" font-weight="600" fill="#ededed">12,800/s</text>
-<text x="0" y="299" font-size="14" font-weight="600" fill="#ededed">Step 5</text><text x="0" y="317" font-size="13" fill="#a1a1a6">Funnels, retention, several IDs per person</text>
-<rect x="360" y="287" width="400" height="28" rx="4" fill="#262629"/><rect x="360" y="287" width="400.0" height="28" rx="4" fill="#6b93f5"/>
-<text x="774" y="306" font-size="14" font-weight="600" fill="#ededed">12,800/s</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 426" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Events stored per second, with writes only and with 16 clients querying</title><desc id="d">step 0: writes only 12,800/s or more, with queries 250/s; step 1: writes only 12,800/s, with queries 580/s; step 2: writes only 51,200/s, with queries 580/s; step 3: writes only 25,600/s in 2 of 3 runs, with queries 12,790/s; step 4: writes only 25,600/s in 2 of 3 runs, with queries 12,800/s; step 5: writes only Not measured, with queries 12,800/s. The query test sends 12,800/s.</desc>
+<text x="0" y="18" font-size="15" font-weight="600" fill="#ededed">Events stored per second, on top of 10 million</text>
+<rect x="0" y="33" width="12" height="12" rx="3" fill="#d97706"/>
+<text x="19" y="44" font-size="13" fill="#a1a1a6">Writes only: the highest rate that held</text>
+<rect x="330" y="33" width="12" height="12" rx="3" fill="#6b93f5"/>
+<text x="349" y="44" font-size="13" fill="#a1a1a6">With 16 clients querying: stored of 12,800/s sent</text>
+<path d="M442.5 62V398" stroke="#77777e" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="442.5" y="417" font-size="13" fill="#a1a1a6" text-anchor="middle">12,800/s: the load we chose for the query test, not the limit</text>
+<text x="0" y="81" font-size="14" font-weight="600" fill="#ededed">Step 0</text>
+<text x="0" y="99" font-size="13" fill="#a1a1a6">One Postgres table, one insert per event</text>
+<path d="M330 66h108.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-108.5z" fill="#d97706"/>
+<text x="452.5" y="80" font-size="14" font-weight="600" fill="#ededed">12,800/s or more</text>
+<path d="M330 86h1.1a1.1 1.1 0 0 1 1.1 1.1v15.8a1.1 1.1 0 0 1 -1.1 1.1h-1.1z" fill="#6b93f5"/>
+<text x="342.2" y="100" font-size="14" font-weight="600" fill="#ededed">250/s</text>
+<text x="0" y="137" font-size="14" font-weight="600" fill="#ededed">Step 1</text>
+<text x="0" y="155" font-size="13" fill="#a1a1a6">Two indexes</text>
+<path d="M330 122h108.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-108.5z" fill="#d97706"/>
+<text x="452.5" y="136" font-size="14" font-weight="600" fill="#ededed">12,800/s</text>
+<path d="M330 142h2.5a2.5 2.5 0 0 1 2.5 2.5v12.9a2.5 2.5 0 0 1 -2.5 2.5h-2.5z" fill="#6b93f5"/>
+<text x="345.1" y="156" font-size="14" font-weight="600" fill="#ededed">580/s</text>
+<text x="0" y="193" font-size="14" font-weight="600" fill="#ededed">Step 2</text>
+<text x="0" y="211" font-size="13" fill="#a1a1a6">Many events in one commit</text>
+<path d="M330 178h446.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-446.0z" fill="#d97706"/>
+<text x="790" y="192" font-size="14" font-weight="600" fill="#ededed">51,200/s</text>
+<path d="M330 198h2.5a2.5 2.5 0 0 1 2.5 2.5v12.9a2.5 2.5 0 0 1 -2.5 2.5h-2.5z" fill="#6b93f5"/>
+<text x="345.1" y="212" font-size="14" font-weight="600" fill="#ededed">580/s</text>
+<text x="0" y="249" font-size="14" font-weight="600" fill="#ededed">Step 3</text>
+<text x="0" y="267" font-size="13" fill="#a1a1a6">Totals, weekly partitions, 4 queries at once</text>
+<path d="M330 234h221.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-221.0z" fill="#d97706"/>
+<text x="565" y="248" font-size="14" font-weight="600" fill="#ededed">25,600/s in 2 of 3 runs</text>
+<path d="M330 254h108.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-108.4z" fill="#6b93f5"/>
+<text x="452.4" y="268" font-size="14" font-weight="600" fill="#ededed">12,790/s</text>
+<text x="0" y="305" font-size="14" font-weight="600" fill="#ededed">Step 4</text>
+<text x="0" y="323" font-size="13" fill="#a1a1a6">ClickHouse answers the queries</text>
+<path d="M330 290h221.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-221.0z" fill="#d97706"/>
+<text x="565" y="304" font-size="14" font-weight="600" fill="#ededed">25,600/s in 2 of 3 runs</text>
+<path d="M330 310h108.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-108.5z" fill="#6b93f5"/>
+<text x="452.5" y="324" font-size="14" font-weight="600" fill="#ededed">12,800/s</text>
+<text x="0" y="361" font-size="14" font-weight="600" fill="#ededed">Step 5</text>
+<text x="0" y="379" font-size="13" fill="#a1a1a6">Funnels, retention, several IDs per person</text>
+<text x="330" y="360" font-size="13" fill="#a1a1a6">Not measured</text>
+<path d="M330 366h108.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-108.5z" fill="#6b93f5"/>
+<text x="452.5" y="380" font-size="14" font-weight="600" fill="#ededed">12,800/s</text>
 </svg>
