@@ -42,13 +42,17 @@ The API follows a subset of [PostHog's](https://posthog.com/docs/api), so its na
 
 ## What broke, and what fixed it
 
-One test runs through the whole project: 12,800 events arrive each second while 16 clients ask questions
-without a pause, on top of 10 million stored events.
+Two tests run through the project, both on top of 10 million stored events. One only writes, and looks for
+the highest rate that holds. The other sends 12,800 events each second while 16 clients ask questions
+without a pause. That load is the same for every step so that they can be compared; it isn't the limit.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/journey-dark.svg">
-  <img alt="Events stored per second of 12,800 sent: about 250 in step 0, 580 in steps 1 and 2, 12,790 in step 3, and 12,800 in steps 4 and 5" src="docs/images/journey-light.svg">
+  <img alt="Events stored per second. Writes only: 12,800 or more in step 0, 12,800 in step 1, 51,200 in step 2, 25,600 in 2 of 3 runs in steps 3 and 4, not measured in step 5. With 16 clients querying, of 12,800 sent: about 250 in step 0, 580 in steps 1 and 2, 12,790 in step 3, and 12,800 in steps 4 and 5" src="docs/images/journey-light.svg">
 </picture>
+
+Step 2 writes the fastest, at 51,200 events per second, but almost stops once people ask questions. Steps 3
+and 4 gave up half of that rate to keep storing events while they answer.
 
 | Step | What broke | What changed | What was learned |
 |---|---|---|---|
