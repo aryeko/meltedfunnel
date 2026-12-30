@@ -127,7 +127,7 @@ function currentVisitor() {
 function start() {
   if (started || !options) return;
   started = true;
-  startQueue({ url: `${options.api_host.replace(/\/+$/, '')}/i/v1/e`, key, warn });
+  startQueue({ url: `${options.api_host.replace(/\/$/, '')}/i/v1/e`, key, warn });
 }
 
 /** Everything that waits for consent. */
