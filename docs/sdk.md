@@ -43,7 +43,7 @@ Names follow PostHog's posthog-js.
 | `identify(id)` | Says who the visitor is, after a signup or login. Their earlier events join the same person. It's fine to call it on every page |
 | `reset()` | Starts a new visitor. Call it after a logout, or the next user of the computer counts as the same person |
 | `register(properties)` | Adds these properties to every later event, until the page is loaded again |
-| `opt_out_capturing()` | Records nothing from now on, and deletes the visitor's ID and waiting events |
+| `opt_out_capturing()` | Records nothing from now on, and deletes the visitor's ID and waiting events, also those of other tabs |
 | `opt_in_capturing()` | Records again |
 | `get_distinct_id()` | The visitor's ID, once the script has loaded |
 
@@ -88,6 +88,8 @@ to one person. Safari deletes them after seven days without a click, tap or key 
 ## How events get through
 
 - Events wait in `localStorage` and are sent every 3 seconds, or as soon as there are 20. The newest 1,000 are kept.
+- Waiting events belong to their write key. If you change the key, those that weren't sent yet are not added to the
+  other project.
 - When the page is closed, what is left is sent in a request that outlives it.
 - If the server doesn't answer, the script tries again after about 1, 2, 4 seconds and so on, up to a minute, and on
   the next page. An event that arrives twice is stored once.

@@ -1,14 +1,15 @@
 import { describePage } from './page';
 import type { Properties } from './index';
-import { newId } from './uuid';
+import { madeAt, newId } from './uuid';
 
 // Every event waits here until the server has answered for it. Sending one twice is harmless,
 // because the server stores each uuid and timestamp once. So in doubt, it is sent again.
 
-interface Waiting { uuid: string; json: string; bytes: number }
+interface Waiting { uuid: string; json: string; bytes: number; saved: boolean }
 
 const PREFIX = 'mf_event_';
 const MOST_EVENTS = 1000;
+const WEEK = 7 * 24 * 60 * 60 * 1000;
 const BATCH_EVENTS = 100;
 const BATCH_BYTES = 60_000; // browsers allow 64 KB, headers included, for requests that outlive their page
 const SEND_AFTER = 3000;
@@ -21,6 +22,7 @@ const onTheWay = new Set<string>(); // in requests that outlive the page
 let bytesOnTheWay = 0;
 let url = '';
 let key = '';
+let allowed = () => true;
 let warn: (...message: unknown[]) => void = () => {};
 let timer = 0;
 let failures = 0;
@@ -28,12 +30,14 @@ let sending = false;
 let refused = false; // the write key is wrong
 let oneByOne = false; // the server can't read one of the events
 
-export function startQueue(options: { url: string; key: string; warn: typeof warn }) {
-  ({ url, key, warn } = options);
+export function startQueue(options: { url: string; key: string; allowed: () => boolean; warn: typeof warn }) {
+  ({ url, key, allowed, warn } = options);
   try {
     for (const name of stored().sort()) {
-      const json = localStorage.getItem(name);
-      if (json) hold(name.slice(PREFIX.length), json);
+      const uuid = name.slice(-36);
+      if (name === entry(uuid)) hold(uuid, localStorage.getItem(name)!, true);
+      // Another project's, whose page may never come back to send them.
+      else if (madeAt(uuid) < Date.now() - WEEK) localStorage.removeItem(name);
     }
   } catch { /* no localStorage */ }
   if (waiting.size) sendIn(0);
@@ -48,13 +52,14 @@ export function add(event: string, distinctId: string, properties: Properties) {
   const json = clean(JSON.stringify({
     event, uuid, distinct_id: distinctId, timestamp: new Date().toISOString(), properties: { ...describePage(), ...properties },
   }));
-  hold(uuid, json);
+  let saved = false;
   // One entry for each event: tabs that share one would overwrite each other's.
-  try { localStorage.setItem(PREFIX + uuid, json); } catch { /* full or turned off: it is still in memory */ }
+  try { localStorage.setItem(entry(uuid), json); saved = true; } catch { /* full or turned off: it is still in memory */ }
+  hold(uuid, json, saved);
   sendIn(waiting.size >= SEND_AT ? 0 : SEND_AFTER);
 }
 
-/** Also the events of other tabs. */
+/** Also the events of other tabs, which notice it before they send. */
 export function forgetAll() {
   waiting.clear();
   try { stored().forEach((name) => localStorage.removeItem(name)); } catch { /* no localStorage */ }
@@ -62,8 +67,15 @@ export function forgetAll() {
 
 const stored = () => Object.keys(localStorage).filter((name) => name.startsWith(PREFIX));
 
-function hold(uuid: string, json: string) {
-  waiting.set(uuid, { uuid, json, bytes: new Blob([json]).size + 1 });
+/** With the write key, because two projects can share a site. */
+const entry = (uuid: string) => `${PREFIX}${key}_${uuid}`;
+
+function deleted(uuid: string): boolean {
+  try { return localStorage.getItem(entry(uuid)) === null; } catch { return false; }
+}
+
+function hold(uuid: string, json: string, saved: boolean) {
+  waiting.set(uuid, { uuid, json, saved, bytes: new Blob([json]).size + 1 });
   for (const oldest of waiting.keys()) {
     if (waiting.size <= MOST_EVENTS) break;
     remove(oldest);
@@ -72,7 +84,7 @@ function hold(uuid: string, json: string) {
 
 function remove(uuid: string) {
   waiting.delete(uuid);
-  try { localStorage.removeItem(PREFIX + uuid); } catch { /* no localStorage */ }
+  try { localStorage.removeItem(entry(uuid)); } catch { /* no localStorage */ }
 }
 
 /**
@@ -119,10 +131,16 @@ function leave() {
 
 /** The oldest events that aren't on the way yet, as many as may outlive the page. A larger one goes alone. */
 function nextBatch(most: number): Waiting[] {
+  if (!allowed()) forgetAll(); // the visitor opted out in another tab, maybe on another subdomain
   const batch: Waiting[] = [];
   let bytes = bytesOnTheWay;
   for (const event of waiting.values()) {
     if (onTheWay.has(event.uuid)) continue;
+    // Another tab has sent it, or the visitor opted out there.
+    if (event.saved && deleted(event.uuid)) {
+      waiting.delete(event.uuid);
+      continue;
+    }
     if (batch.length === most || (bytes + event.bytes > BATCH_BYTES && (batch.length || bytes))) break;
     batch.push(event);
     bytes += event.bytes;

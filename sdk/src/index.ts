@@ -37,6 +37,7 @@ export function init(write_key: string, settings: Options) {
     return;
   }
   key = write_key;
+  if (consent() === false) forgetAll(); // they may have opted out on another subdomain
   begin();
 }
 
@@ -93,6 +94,7 @@ export function opt_in_capturing() {
   const was = allowed();
   setConsent(true);
   if (was) return;
+  forgetVisitor(); // this tab may remember the one from before they opted out in another
   path = undefined;
   begin();
 }
@@ -127,7 +129,7 @@ function currentVisitor() {
 function start() {
   if (started || !options) return;
   started = true;
-  startQueue({ url: `${options.api_host.replace(/\/$/, '')}/i/v1/e`, key, warn });
+  startQueue({ url: `${options.api_host.replace(/\/$/, '')}/i/v1/e`, key, allowed, warn });
 }
 
 /** Everything that waits for consent. */

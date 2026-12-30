@@ -156,6 +156,68 @@ test('waits for consent, and forgets the visitor who takes it back', async ({ pa
   expect((await context.cookies()).map((c) => c.name)).toEqual(['mf_consent']);
 });
 
+test('opting out in one tab also stops the others', async ({ context, net }) => {
+  net.answer = 'down';
+  const [here, there, app] = await Promise.all([WWW, WWW, APP].map(async (address) => {
+    const p = await context.newPage();
+    await p.goto(address);
+    await loaded(p);
+    await call(p, 'capture', 'before');
+    return p;
+  }));
+  const id = await there.evaluate(() => (window as any).meltedfunnel.get_distinct_id());
+  await call(here, 'opt_out_capturing');
+  await expect.poll(() => left(there)).toBe(0);
+  net.answer = 'ok';
+  await app.waitForTimeout(6000); // longer than the wait after a failure
+  await app.goto('about:blank'); // leaving sends what is left
+  expect(net.stored).toEqual([]);
+
+  await call(there, 'opt_in_capturing');
+  await expect.poll(net.names).toEqual(['$pageview']);
+  expect(net.stored[0].distinct_id).not.toBe(id);
+  await app.goto(APP);
+  await expect.poll(net.names).toEqual(['$pageview', '$pageview']);
+});
+
+test('opting out and in again does not bring back the events of other tabs', async ({ context, net }) => {
+  net.answer = 'down';
+  const [here, there] = await Promise.all([1, 2].map(async () => {
+    const p = await context.newPage();
+    await p.goto(WWW);
+    await loaded(p);
+    return p;
+  }));
+  await call(there, 'capture', 'before');
+  await call(here, 'opt_out_capturing');
+  await call(here, 'opt_in_capturing');
+  net.answer = 'ok';
+  await call(there, 'capture', 'after');
+  await expect.poll(net.names, { timeout: 15_000 }).toContain('after');
+  expect(net.names()).not.toContain('before');
+});
+
+test('waiting events are not sent to another project', async ({ page, net }) => {
+  net.answer = 'down';
+  await page.goto(WWW);
+  await loaded(page);
+  await call(page, 'capture', 'for_the_first');
+  const old = 'mf_event_mf_gone_01900000-0000-7000-8000-000000000000';
+  await page.evaluate((name) => localStorage.setItem(name, '{}'), old);
+  const html = net.html;
+  net.html = html.replace(KEY, 'mf_other');
+  await page.reload();
+  await loaded(page);
+  net.answer = 'ok';
+  net.requests = [];
+  await expect.poll(() => net.requests.length).toBeGreaterThan(0);
+  expect(net.requests.flat().map((e) => e.event)).toEqual(['$pageview']);
+  expect(await page.evaluate((name) => localStorage.getItem(name), old)).toBeNull();
+  net.html = html;
+  await page.reload();
+  await expect.poll(net.names).toContain('for_the_first');
+});
+
 test('a wrong key stops and says so', async ({ page, net }) => {
   net.answer = 'unauthorized';
   const says = page.waitForEvent('console', (m) => m.text().includes('write key is not valid'));

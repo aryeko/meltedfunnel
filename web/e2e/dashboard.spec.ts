@@ -254,10 +254,11 @@ test('the script tag sends events from another site', async ({ page, browser }) 
   await shop.goto(`http://127.0.0.1:${(site.address() as AddressInfo).port}/pricing`);
   await shop.evaluate(() => { const mf = (window as any).meltedfunnel; mf.identify('user_7'); mf.capture('signed_up'); });
   await shop.waitForFunction(() => (window as any).meltedfunnel.init);
-  await visit.close(); // sends what is left
+  await shop.goto('about:blank'); // sends what is left
   site.close();
 
   await expect(page.getByRole('heading', { name: 'The first block is in place' })).toBeVisible();
+  await visit.close(); // not sooner: that would also end the request
   await page.getByRole('button', { name: 'Create the board' }).click();
   await expect(page.getByText('1 signed up this week so far')).toBeVisible();
   await page.getByRole('link', { name: 'People' }).click();

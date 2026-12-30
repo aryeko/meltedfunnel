@@ -19,3 +19,6 @@ export function newId(): string {
   bytes[8] = 0x80 | (bytes[8] & 0x3f);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
+
+/** When newId() made it, in ms. */
+export const madeAt = (uuid: string) => parseInt(uuid.replace('-', '').slice(0, 12), 16);
