@@ -23,26 +23,36 @@ export function FirstRun({ project, projects, onBoard }: FirstRunProps) {
   const events = useFirstEvents(project.id);
   const arrived = !!events?.length;
   const demo = projects.find((p) => p.is_demo && p.id !== project.id);
-  const [command] = useState(() => firstEvent(newKeys.get(project.id)));
+  const key = newKeys.get(project.id);
+  const [command] = useState(() => firstEvent(key));
+  const tag = scriptTag(key);
   return (
     <>
       <Stage wide aside={<>
         <h1 className="text-stage-title">{arrived ? 'The first block is in place' : 'Your first signup places the first block'}</h1>
-        <p className="mf-stage-lead text-lead">{arrived ? 'Events are coming in. Now make a board to look at them.' : 'Send one event and the yellow outline fills in. Events show up about a second after you send them.'}</p>
+        <p className="mf-stage-lead text-lead">{arrived ? 'Events are coming in. Now make a board to look at them.' : 'Add the script to your site, or send one event yourself, and the yellow outline fills in.'}</p>
       </>}>
         <EmptyCity arrived={arrived} />
       </Stage>
       <div className="mf-cards">
         {arrived ? <FirstBoard project={project.id} events={events} onBoard={onBoard} /> : (
-          <Card title="Send your first event" grow={2} basis={480}>
-            <CodeBlock label="Command">{command}</CodeBlock>
-            {!newKeys.has(project.id) && <p>Put in a write key of this project. You can create one in Settings.</p>}
-            <div className="mf-row app-middle">
-              <CopyButton kind="solid" text={command}>Copy command</CopyButton>
-              {!newKeys.has(project.id) && <Button onClick={() => go(`/p/${project.id}/settings`)}>Create a write key</Button>}
-              <Status waiting>Waiting for the first event</Status>
-            </div>
-          </Card>
+          <>
+            <Card title="Add it to your website" grow={2} basis={480}>
+              <p>Paste this into the head of every page. Page views then come in by themselves.</p>
+              <CodeBlock label="Script tag">{tag}</CodeBlock>
+              {!key && <p>Put in a write key of this project. You can create one in Settings.</p>}
+              <div className="mf-row app-middle">
+                <CopyButton kind="solid" text={tag}>Copy script tag</CopyButton>
+                {!key && <Button onClick={() => go(`/p/${project.id}/settings`)}>Create a write key</Button>}
+                <Status waiting>Waiting for the first event</Status>
+              </div>
+              <p className="mf-label">Then call <code>{"meltedfunnel.capture('signed_up')"}</code> when someone signs up, and <code>{"meltedfunnel.identify('user_123')"}</code> when they log in.</p>
+            </Card>
+            <Card title="Or send one event from a terminal" grow={2} basis={480}>
+              <CodeBlock label="Command">{command}</CodeBlock>
+              <div className="mf-row"><CopyButton text={command}>Copy command</CopyButton></div>
+            </Card>
+          </>
         )}
         {demo && (
           <Card title="Or look around first" fit>
@@ -97,6 +107,16 @@ function FirstBoard({ project, events, onBoard }: { project: number; events: str
       {error && <p className="mf-error" role="alert">{error}</p>}
     </Card>
   );
+}
+
+/** Calls that a page makes before the script has loaded wait in q, and do nothing if it never does. */
+function scriptTag(key = '[YOUR WRITE KEY]'): string {
+  return `<script>
+  window.meltedfunnel = { q: [] };
+  for (const m of ['capture', 'identify', 'reset', 'register', 'opt_in_capturing', 'opt_out_capturing'])
+    meltedfunnel[m] = (...a) => meltedfunnel.q.push([m, ...a]);
+</script>
+<script async src="${location.origin}/mf.js" data-key="${key}"></script>`;
 }
 
 function firstEvent(key = '[YOUR WRITE KEY]'): string {

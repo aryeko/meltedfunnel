@@ -24,6 +24,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/query"
 	"github.com/aryeko/meltedfunnel/internal/workspace"
+	"github.com/aryeko/meltedfunnel/sdk"
 	"github.com/aryeko/meltedfunnel/web"
 )
 
@@ -133,6 +134,7 @@ func run() error {
 	}
 	// A page of another site must not use the admin's session.
 	public.Handle("/api/", http.NewCrossOriginProtection().Handler(private))
+	public.Handle("GET "+sdk.Path, sdk.Handler())
 	public.Handle("/", web.Handler())
 	public.HandleFunc("/i/", http.NotFound) // a wrong path for events must not look like a page
 

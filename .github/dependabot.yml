@@ -7,7 +7,7 @@ updates:
     schedule: { interval: weekly }
     groups: { go: { patterns: ["*"] } }
   - package-ecosystem: npm
-    directory: /web
+    directories: [/web, /sdk]
     schedule: { interval: weekly }
     groups: { npm: { patterns: ["*"] } }
   - package-ecosystem: github-actions

@@ -11,7 +11,7 @@ measurement showed why. The code, benchmark and results of every step are here, 
   <img alt="A board: people by signup week as a city of blocks, with a funnel, signups per week and countries below" src="docs/images/dashboard-light.png">
 </picture>
 
-**[Website](https://aryeko.github.io/meltedfunnel/)** · **[Try it](#try-it)** · **[Replay the steps](docs/lab.md)** · **[Results](docs/results.md)** · **[API](docs/api.md)** · **[All docs](docs/README.md)**
+**[Website](https://aryeko.github.io/meltedfunnel/)** · **[Try it](#try-it)** · **[Replay the steps](docs/lab.md)** · **[Results](docs/results.md)** · **[Browser SDK](docs/sdk.md)** · **[API](docs/api.md)** · **[All docs](docs/README.md)**
 
 ## Try it
 
@@ -37,6 +37,9 @@ curl http://localhost:8000/i/v1/analytics/events \
        "uuid": "019b5a00-0000-7000-8000-000000000001", "timestamp": "'$now'",
        "properties": {"country": "IL"}}]}'
 ```
+
+To record a website, paste one tag into it: the [browser SDK](docs/sdk.md) sends page views by itself, and
+events and logins when you tell it to.
 
 The API follows a subset of [PostHog's](https://posthog.com/docs/api), so its names may look familiar.
 
@@ -105,8 +108,8 @@ flowchart LR
 
 ## Status
 
-Steps 0 to 5 and the dashboard are done. Still missing for version 1.0: an SDK for browsers, backup
-and restore, deleting one person's data, a limit on how long events are kept, and packaged releases.
+Steps 0 to 5, the dashboard and the browser SDK are done. Still missing for version 1.0: backup and
+restore, deleting one person's data, a limit on how long events are kept, and packaged releases.
 Copies of ClickHouse on more than one server are [in progress](https://github.com/aryeko/meltedfunnel/pull/26).
 
 Until 1.0, treat it as something to learn from and try out, not as the only home of data you need.
