@@ -322,3 +322,30 @@ func TestAsksForRetryWhenDatabaseIsUnavailable(t *testing.T) {
 		t.Errorf("invalid event: %+v", got[id2])
 	}
 }
+
+// Browsers ask first whether a page of another site may send events, and hide an answer
+// that doesn't say so.
+func TestAcceptsOtherSites(t *testing.T) {
+	w := httptest.NewRecorder()
+	capture.Preflight(w, httptest.NewRequest("OPTIONS", capture.ShortPath, nil))
+	allowed := strings.ToLower(w.Header().Get("Access-Control-Allow-Headers"))
+	for _, header := range []string{"authorization", "content-type"} {
+		if !strings.Contains(allowed, header) {
+			t.Errorf("%s is not allowed: %q", header, allowed)
+		}
+	}
+	if w.Code != http.StatusNoContent || w.Header().Get("Access-Control-Allow-Methods") != "POST" {
+		t.Errorf("preflight = %d %v", w.Code, w.Header())
+	}
+
+	e := setup(t)
+	stored, refused := post(e.handler, batch(event(id1))), post(e.handler, "", "Authorization", "Bearer nope")
+	if stored.Code != http.StatusOK || refused.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d and %d, want 200 and 401", stored.Code, refused.Code)
+	}
+	for _, answer := range []*httptest.ResponseRecorder{w, stored, refused} {
+		if got := answer.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+			t.Errorf("status %d allows %q, want *", answer.Code, got)
+		}
+	}
+}

@@ -127,7 +127,10 @@ func run() error {
 	workspace.NewHandler(store, who).Register(private)
 
 	public := http.NewServeMux()
-	public.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
+	for _, path := range []string{capture.Path, capture.ShortPath} {
+		public.Handle("POST "+path, m.Instrument("capture", captureHandler))
+		public.HandleFunc("OPTIONS "+path, capture.Preflight)
+	}
 	// A page of another site must not use the admin's session.
 	public.Handle("/api/", http.NewCrossOriginProtection().Handler(private))
 	public.Handle("/", web.Handler())
