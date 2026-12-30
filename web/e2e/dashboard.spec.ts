@@ -240,9 +240,11 @@ test('the script tag sends events from another site', async ({ page, browser }) 
   const errors = watch(page);
   await page.goto('/');
   await page.getByRole('banner').getByRole('button').click();
+  const name = `Site ${Date.now()}`;
   await page.getByRole('menuitem', { name: 'New project' }).click();
-  await page.getByRole('textbox', { name: 'Name' }).fill(`Site ${Date.now()}`);
+  await page.getByRole('textbox', { name: 'Name' }).fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByRole('button', { name })).toBeVisible(); // the project before it may show a tag too
   const tag = await page.locator('.mf-code', { hasText: 'mf.js' }).textContent();
 
   const site = createServer((_, answer) => answer.setHeader('Content-Type', 'text/html').end(`<!doctype html><title>Shop</title>${tag}`));
@@ -258,7 +260,7 @@ test('the script tag sends events from another site', async ({ page, browser }) 
   site.close();
 
   await expect(page.getByRole('heading', { name: 'The first block is in place' })).toBeVisible();
-  await visit.close(); // not sooner: that would also end the request
+  await visit.close();
   await page.getByRole('button', { name: 'Create the board' }).click();
   await expect(page.getByText('1 signed up this week so far')).toBeVisible();
   await page.getByRole('link', { name: 'People' }).click();
