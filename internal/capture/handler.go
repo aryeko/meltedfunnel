@@ -18,8 +18,12 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
 
-// Path is where the handler is served.
-const Path = "/i/v1/analytics/events"
+// Path is where the handler is served. ShortPath is the same for browsers: lists that ad
+// blockers use match "/analytics/event" on every site.
+const (
+	Path      = "/i/v1/analytics/events"
+	ShortPath = "/i/v1/e"
+)
 
 const maxBodyBytes = 10 << 20
 
@@ -58,8 +62,22 @@ func NewHandler(keys *access.Keys, writer *ingest.Writer, m *metrics.Metrics) *H
 	return &Handler{writer: writer, keys: keys, metrics: m}
 }
 
+// Preflight tells a browser that pages of every site may send events here. That is safe
+// because a request needs a write key and never uses the admin's session.
+func Preflight(w http.ResponseWriter, _ *http.Request) {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Access-Control-Allow-Methods", "POST")
+	// The PostHog headers are ignored, but its SDKs send them.
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, PostHog-Sdk-Info, "+
+		"PostHog-Request-Id, PostHog-Attempt, PostHog-Request-Timestamp")
+	h.Set("Access-Control-Max-Age", "86400") // a day, or less where the browser has its own limit
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	receivedAt := time.Now()
+	w.Header().Set("Access-Control-Allow-Origin", "*") // also on errors, so that a page can read them
 
 	projectID, reqErr := h.authenticate(r)
 	if reqErr != nil {

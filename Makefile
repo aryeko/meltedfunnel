@@ -9,7 +9,7 @@ SEED ?= 1
 export BENCH_USER := $(shell id -u):$(shell id -g)
 
 .DEFAULT_GOAL := help
-.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test cover test-copies e2e check
+.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test cover test-copies e2e sdk check
 
 help: ## List these commands
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -28,8 +28,9 @@ observe: ## Start them with Prometheus and Grafana
 down: ## Stop everything, keeping the data
 	docker compose --profile observability down
 
-web: ## Build the dashboard's pages into web/dist, for a server that runs without Docker
+web: ## Build the dashboard's pages and the browser SDK, for a server that runs without Docker
 	cd web && npm ci && npm run build
+	cd sdk && npm ci && npm run build
 
 bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed, outage or failover. See bench/README.md
 	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) LOGINS=$(LOGINS) bench/run.sh $(RUN)
@@ -75,9 +76,13 @@ test-copies: ## Run the tests of ClickHouse with two servers. Stops meltedfunnel
 e2e: ## Test the dashboard in a browser. Needs a server with DEMO_DATA=1 and the same ADMIN_PASSWORD
 	cd web && npm run e2e
 
-check: ## Check formatting, types and common mistakes, and run the dashboard's unit tests. Needs npm ci in web/
+sdk: ## Build the browser SDK and test it in Chromium, Firefox and WebKit. Needs npm ci in sdk/
+	cd sdk && npm test
+
+check: ## Check formatting, types and common mistakes, and run the dashboard's unit tests. Needs npm ci in web/ and sdk/
 	test -z "$$(gofmt -l .)"
 	go mod tidy -diff
 	go vet ./...
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 	cd web && npm run check && npm test
+	cd sdk && npm run check

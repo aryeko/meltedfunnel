@@ -24,6 +24,7 @@ import (
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 	"github.com/aryeko/meltedfunnel/internal/query"
 	"github.com/aryeko/meltedfunnel/internal/workspace"
+	"github.com/aryeko/meltedfunnel/sdk"
 	"github.com/aryeko/meltedfunnel/web"
 )
 
@@ -127,9 +128,13 @@ func run() error {
 	workspace.NewHandler(store, who).Register(private)
 
 	public := http.NewServeMux()
-	public.Handle("POST "+capture.Path, m.Instrument("capture", captureHandler))
+	for _, path := range []string{capture.Path, capture.ShortPath} {
+		public.Handle("POST "+path, m.Instrument("capture", captureHandler))
+		public.HandleFunc("OPTIONS "+path, capture.Preflight)
+	}
 	// A page of another site must not use the admin's session.
 	public.Handle("/api/", http.NewCrossOriginProtection().Handler(private))
+	public.Handle("GET "+sdk.Path, sdk.Handler())
 	public.Handle("/", web.Handler())
 	public.HandleFunc("/i/", http.NotFound) // a wrong path for events must not look like a page
 

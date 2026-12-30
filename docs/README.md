@@ -4,7 +4,7 @@
 |---|---|
 | Understand the project in five minutes | [The README](../README.md), then the [results](results.md) |
 | Learn how it scales, hands-on | [The lab](lab.md): replay each step on your machine |
-| Run it for my app | [Running meltedfunnel](operations.md) and the [API](api.md) |
+| Run it for my app | [Running meltedfunnel](operations.md), the [browser SDK](sdk.md) and the [API](api.md) |
 | Measure it properly | [Benchmarks](../bench/README.md) |
 | Change the code | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 

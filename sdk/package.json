@@ -1,0 +1,27 @@
+{
+  "name": "meltedfunnel",
+  "version": "0.9.0",
+  "private": true,
+  "description": "Sends page views and events from a website to your own meltedfunnel server",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/aryeko/meltedfunnel.git", "directory": "sdk" },
+  "type": "module",
+  "sideEffects": false,
+  "files": ["dist/index.js", "dist/index.d.ts"],
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit && tsc -p e2e && oxlint --deny-warnings src e2e",
+    "test": "npm run build && playwright test",
+    "blockers": "node blockers.mjs"
+  },
+  "devDependencies": {
+    "@ghostery/adblocker": "^2.18.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2"
+  }
+}

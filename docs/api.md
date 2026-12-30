@@ -31,6 +31,10 @@ answered `ok` and skipped. Send the same timestamp again when you retry. A datab
 already holds duplicates, from a version before this rule, stops the server from starting
 until they are deleted.
 
+On a website, use the [browser SDK](sdk.md). Pages of every site may send events. For them there is a second path,
+`/i/v1/e`, which does the same: common lists of ad blockers block the long one. Queries can't be
+sent from other sites.
+
 ## Ask a question
 
 Count events per day:
