@@ -23,7 +23,7 @@ Two rules are stricter here than in most projects:
 You need Docker, Go 1.27 or later, and Node 22 or later.
 
 ```bash
-cd web && npm ci && cd ..
+npm --prefix web ci && npm --prefix sdk ci
 make check # formatting, types, common mistakes, and the dashboard's unit tests
 make test  # Go tests against real databases, each test in its own temporary one
 ```
@@ -36,6 +36,10 @@ make e2e
 ```
 
 This creates a few projects there. Without Chrome, run `npx playwright install chromium` in `web/` first.
+
+`make sdk` tests the browser SDK in Chromium, Firefox and WebKit, without the server. Install them once with
+`npx playwright install` in `sdk/`. With only your own Chrome, run
+`CHROME=/path/to/chrome npm test -- --project=chromium` there.
 
 To see changes to the dashboard at once, start the server and then Vite, which passes API calls on to it:
 
@@ -60,6 +64,7 @@ To run the server without Docker, build the pages with `make web` before it.
 | `internal/demo` | The made-up data of the demo project |
 | `internal/bench`, `cmd/bench`, `bench` | Generates data, measures, and checks every answer |
 | `web` | The dashboard, in React and TypeScript |
+| `sdk` | The browser SDK, in TypeScript |
 | `observability` | Prometheus and Grafana |
 
 ### Load test data
@@ -79,5 +84,5 @@ If the table already has events, `make load` stops. Add `REPLACE=1` to delete th
 
 ### Open a pull request
 
-Keep it to one change, say why it's needed, and add a test for a fix. GitHub runs `make check`, `make cover` and
-`make e2e` again. `make cover` is `make test`, and it fails if the tests run less than 80% of the server's code. Contributions are under the [MIT license](LICENSE).
+Keep it to one change, say why it's needed, and add a test for a fix. GitHub runs `make check`, `make cover`,
+`make sdk` and `make e2e` again. `make cover` is `make test`, and it fails if the tests run less than 80% of the server's code. Contributions are under the [MIT license](LICENSE).

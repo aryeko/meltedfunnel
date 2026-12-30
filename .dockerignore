@@ -6,3 +6,6 @@ observability
 web/node_modules
 web/dist
 web/e2e
+sdk/node_modules
+sdk/dist
+sdk/e2e

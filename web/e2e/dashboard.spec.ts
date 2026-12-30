@@ -1,5 +1,7 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 import { choose, copyBoard, demo, removeBoard, watch } from './helpers';
 
 const whole = (n: number) => n.toLocaleString('en-US');
@@ -218,7 +220,7 @@ test('a new project goes from nothing to a board', async ({ page, request }) => 
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByRole('button', { name })).toBeVisible();
   await expect(page.getByText('Waiting for the first event')).toBeVisible();
-  const command = await page.locator('.mf-code').textContent();
+  const command = await page.locator('.mf-code', { hasText: 'curl' }).textContent();
   const [, url] = /^curl (\S+)/.exec(command!)!;
   const [, key] = /Bearer (\S+)'/.exec(command!)!;
   const [, body] = /-d '(.*)'$/s.exec(command!)!;
@@ -231,6 +233,37 @@ test('a new project goes from nothing to a board', async ({ page, request }) => 
   await page.getByRole('link', { name: 'People' }).click();
   await page.getByRole('link', { name: 'user_123' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('user_123 signed up');
+  expect(errors).toEqual([]);
+});
+
+test('the script tag sends events from another site', async ({ page, browser }) => {
+  const errors = watch(page);
+  await page.goto('/');
+  await page.getByRole('banner').getByRole('button').click();
+  await page.getByRole('menuitem', { name: 'New project' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill(`Site ${Date.now()}`);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  const tag = await page.locator('.mf-code', { hasText: 'mf.js' }).textContent();
+
+  const site = createServer((_, answer) => answer.setHeader('Content-Type', 'text/html').end(`<!doctype html><title>Shop</title>${tag}`));
+  await new Promise<void>((ready) => site.listen(0, '127.0.0.1', ready));
+  // The SDK skips browsers that say they are headless or controlled by a program.
+  const visit = await browser.newContext({ userAgent: devices['Desktop Chrome'].userAgent });
+  await visit.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
+  const shop = await visit.newPage();
+  await shop.goto(`http://127.0.0.1:${(site.address() as AddressInfo).port}/pricing`);
+  await shop.evaluate(() => { const mf = (window as any).meltedfunnel; mf.identify('user_7'); mf.capture('signed_up'); });
+  await shop.waitForFunction(() => (window as any).meltedfunnel.init);
+  await visit.close(); // sends what is left
+  site.close();
+
+  await expect(page.getByRole('heading', { name: 'The first block is in place' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create the board' }).click();
+  await expect(page.getByText('1 signed up this week so far')).toBeVisible();
+  await page.getByRole('link', { name: 'People' }).click();
+  await page.getByRole('link', { name: 'user_7' }).first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('user_7 signed up');
+  await expect(page.locator('.mf-facts > div', { hasText: 'Events' }).locator('dd')).toHaveText('3'); // with the page view before the login
   expect(errors).toEqual([]);
 });
 

@@ -59,8 +59,9 @@ A rough path, not a commitment. Benchmarks decide what comes next.
 
 ## Status
 
-Steps 0 to 5 and the dashboard are done; see [docs/step-0](docs/step-0/README.md),
+Steps 0 to 5, the dashboard and the [browser SDK](docs/sdk.md) are done; see [docs/step-0](docs/step-0/README.md),
 [docs/step-1](docs/step-1/README.md), [docs/step-2](docs/step-2/README.md),
 [docs/step-3](docs/step-3/README.md), [docs/step-4](docs/step-4/README.md) and
 [docs/step-5](docs/step-5/README.md). Languages: Go for the
-server and the load generator, TypeScript and React for the dashboard in `web/`.
+server and the load generator, TypeScript and React for the dashboard in
+`web/`, and TypeScript for the browser SDK in `sdk/`.
