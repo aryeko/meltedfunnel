@@ -67,12 +67,14 @@ function put(name: string, value: string, seconds: number, on: string) {
 
 /** The shortest parent domain that takes a cookie. Browsers refuse public ones, such as co.uk. */
 function widestDomain(): string {
+  // A name of its own, because a tab that does the same right now would delete this one's cookie.
+  const test = `mf_test_${Math.random().toString(36).slice(2)}`;
   const parts = location.hostname.split('.');
   for (let i = parts.length - 2; i >= 0; i--) {
     const parent = parts.slice(i).join('.');
-    put('mf_test', '1', 10, parent);
-    if (read('mf_test')) {
-      put('mf_test', '', 0, parent);
+    put(test, '1', 10, parent);
+    if (read(test)) {
+      put(test, '', 0, parent);
       return parent;
     }
   }

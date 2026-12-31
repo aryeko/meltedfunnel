@@ -112,10 +112,11 @@ func (w *Worker) forgetPeople(ctx context.Context, source *postgres.CopySource) 
 			}
 			gone = append(gone, p.ID)
 		}
-		if err := source.ForgetPeople(ctx, gone); err != nil {
+		n, err := source.ForgetPeople(ctx, gone)
+		if err != nil {
 			return err
 		}
-		forgotten += len(gone)
+		forgotten += n
 	}
 	if forgotten == 0 {
 		return nil

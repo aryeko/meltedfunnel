@@ -121,15 +121,26 @@ func (c *CopySource) People(ctx context.Context, after people.ID, limit int) ([]
 	})
 }
 
-// ForgetPeople deletes the links of persons.
-func (c *CopySource) ForgetPeople(ctx context.Context, persons []people.ID) error {
+// ForgetPeople deletes the links of persons, except of those with events that are not copied yet.
+// It returns how many persons it forgot.
+func (c *CopySource) ForgetPeople(ctx context.Context, persons []people.ID) (forgotten int, err error) {
 	projects, ids := make([]int64, len(persons)), make([]string, len(persons))
 	for i, p := range persons {
 		projects[i], ids[i] = p.ProjectID, p.DistinctID
 	}
-	_, err := c.conn.Exec(ctx, `DELETE FROM person_links
-		WHERE (project_id, person_id) IN (SELECT * FROM unnest($1::bigint[], $2::text[]))`, projects, ids)
-	return err
+	err = c.conn.QueryRow(ctx, `
+		WITH waiting AS (
+			SELECT e.project_id, coalesce(l.person_id, e.distinct_id) AS person_id
+			FROM events e LEFT JOIN person_links l USING (project_id, distinct_id)
+			WHERE e.stored_xid >= (SELECT copied_below FROM copy_state) AND e.stored_xid > '0'
+		), deleted AS (
+			DELETE FROM person_links
+			WHERE (project_id, person_id) IN (SELECT * FROM unnest($1::bigint[], $2::text[]))
+				AND (project_id, person_id) NOT IN (SELECT project_id, person_id FROM waiting)
+			RETURNING project_id, person_id
+		)
+		SELECT count(DISTINCT (project_id, person_id)) FROM deleted`, projects, ids).Scan(&forgotten)
+	return forgotten, err
 }
 
 // WipedAt returns when hidden rows were last removed from ClickHouse's files.
