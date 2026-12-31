@@ -71,7 +71,13 @@ ALTER TABLE copy_state
     -- False until the logins from before links existed are applied.
     ADD COLUMN IF NOT EXISTS logins_linked boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS links_version bigint  NOT NULL DEFAULT 0, -- of the last change
-    ADD COLUMN IF NOT EXISTS links_sent    bigint  NOT NULL DEFAULT 0; -- ClickHouse has these
+    ADD COLUMN IF NOT EXISTS links_sent    bigint  NOT NULL DEFAULT 0, -- ClickHouse has these
+    -- How many copied events an unfinished deletion removes from ClickHouse, which can still
+    -- have some or all of them. See expire.go.
+    ADD COLUMN IF NOT EXISTS deleting      bigint,
+    ADD COLUMN IF NOT EXISTS events_from   date    NOT NULL DEFAULT '0001-01-01', -- older ones are deleted
+    -- When rows that were only hidden in ClickHouse were last removed from its files.
+    ADD COLUMN IF NOT EXISTS wiped_at      timestamptz NOT NULL DEFAULT now();
 
 -- Keys have their own table, so a project can have several and lose one. The two columns
 -- of projects stay for keys that the server creates by itself, and are copied here once:

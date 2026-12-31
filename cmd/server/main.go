@@ -63,6 +63,14 @@ func run() error {
 	if err != nil || keepWeeks < 0 {
 		return errors.New("KEEP_WEEKS must be a whole number, or 0 to keep all events in Postgres")
 	}
+	keepMonths, err := strconv.Atoi(env("KEEP_MONTHS", "0"))
+	if err != nil || keepMonths < 0 || keepMonths == 1 {
+		return errors.New("KEEP_MONTHS must be 2 or more, or 0 to keep all events")
+	}
+	// The shortest two months in a row have 59 days, and three have 89.
+	if keepMonths > 0 && (keepWeeks == 0 || keepWeeks*7 >= keepMonths*30) {
+		return errors.New("KEEP_WEEKS must be shorter than KEEP_MONTHS, or Postgres would keep events that are too old")
+	}
 	queryMemory, err := strconv.ParseInt(env("QUERY_MEMORY_MB", "1500"), 10, 32)
 	if err != nil || queryMemory < 0 {
 		return errors.New("QUERY_MEMORY_MB must be a whole number, or 0 for no limit on each query")
@@ -77,9 +85,9 @@ func run() error {
 		return err
 	}
 	defer store.Close()
-	// Three connections more than queries: one to copy events, one to fill the table for weekly
-	// users and retention, one to spare.
-	columns, err := clickhouse.Open(os.Getenv("CLICKHOUSE_URL"), maxQueries+3, m)
+	// Four connections more than queries: one to copy events, one to fill the table for weekly
+	// users and retention, one to remove deleted rows from the files, one to spare.
+	columns, err := clickhouse.Open(os.Getenv("CLICKHOUSE_URL"), maxQueries+4, m)
 	if err != nil {
 		return err
 	}
@@ -109,12 +117,13 @@ func run() error {
 	}
 	who := &access.Access{Keys: keys, Login: login}
 	captureHandler := capture.NewHandler(keys, ingest.NewWriter(store, writers, maxBatch, wait, m), m)
+	captureHandler.KeepMonths = keepMonths
 	queryHandler := query.NewHandler(who, store, columns, maxQueries, keepAnswers)
 
 	copying := make(chan struct{})
 	go func() {
 		defer close(copying)
-		(&copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks}).Run(ctx)
+		(&copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks, KeepMonths: keepMonths}).Run(ctx)
 	}()
 	defer func() { stop(); <-copying }() // before the databases are closed
 

@@ -275,7 +275,7 @@ func WaitUntilCopied(ctx context.Context, conn *pgx.Conn) error {
 		var done bool
 		err := conn.QueryRow(ctx, `
 			SELECT NOT EXISTS (SELECT FROM copy_old_weeks) AND copying_below IS NULL
-				AND logins_linked AND links_sent = links_version AND NOT EXISTS (
+				AND deleting IS NULL AND logins_linked AND links_sent = links_version AND NOT EXISTS (
 				SELECT FROM events WHERE stored_xid >= copied_below AND stored_xid > '0')
 			FROM copy_state`).Scan(&done)
 		if err != nil || done {
