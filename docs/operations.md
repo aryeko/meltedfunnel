@@ -53,9 +53,14 @@ charts can be further behind while one runs. For later events of the same person
 hash of each ID and the time of the deletion. If several servers run, one that did not do the
 deletion can show earlier answers for as long as `QUERY_CACHE` says.
 
-Deleting, also of old events, first only hides some rows. The server removes them from the files
-after 02:00 UTC, or when it next runs. IDs can stay longer in Postgres's write-ahead log, until that
-is overwritten, and in ClickHouse's log of queries, for about a week.
+Deleting, also of old events, first only hides some rows. After 02:00 UTC, or when it next runs, the
+server writes ClickHouse's files again without them, and frees their space in Postgres. Three
+things can stay on the disk for longer, where no query reaches them:
+
+- Freed space in Postgres, until new rows overwrite it. The files of a week are deleted once it is
+  older than `KEEP_WEEKS`.
+- Postgres's write-ahead log, until that is overwritten.
+- ClickHouse's log of queries, which can contain IDs, for about a week.
 
 ### Memory for queries
 

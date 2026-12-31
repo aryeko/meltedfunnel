@@ -153,6 +153,39 @@ func TestDeletesLateOldEvents(t *testing.T) {
 	}
 }
 
+// A person whose only events that are kept wait to be copied must stay one person.
+func TestKeepsLinksOfWaitingEvents(t *testing.T) {
+	d := open(t, postgrestest.NewDatabase(t))
+	from := postgres.FirstKept(time.Now(), 2)
+	for _, id := range []string{"ann", "bob", "cat"} {
+		d.insert(t, []*postgres.Event{loginAt(id, id+"-anon", from.AddDate(0, 0, -5))})
+	}
+	stop := d.start(t)
+	d.waitUntilCopied(t)
+	stop()
+	d.insert(t, by("ann-anon", events(1, time.Now().Add(-time.Hour), time.Second)))
+	d.insert(t, by("bob", events(1, time.Now().Add(-time.Hour), time.Second)))
+
+	source, err := d.from.OpenCopySource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close(t.Context())
+	d.worker.KeepWeeks, d.worker.KeepMonths = 5, 2
+	if done, err := d.worker.dropOld(t.Context(), source); err != nil || !done {
+		t.Fatalf("old weeks were not dropped: %v", err)
+	}
+	if err := d.worker.expire(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, d.db, `SELECT count(DISTINCT person_id) FROM person_links WHERE person_id IN ('ann', 'bob')`); n != 2 {
+		t.Errorf("%d people with waiting events are left, want 2", n)
+	}
+	if n := count(t, d.db, `SELECT count(*) FROM person_links WHERE person_id = 'cat'`); n != 0 {
+		t.Errorf("%d links are left of a person without events", n)
+	}
+}
+
 func TestWipesHiddenRows(t *testing.T) {
 	d := open(t, postgrestest.NewDatabase(t))
 	d.insert(t, events(100, september.AddDate(0, 0, -7), 30*24*time.Hour))
