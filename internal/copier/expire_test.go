@@ -138,10 +138,14 @@ func TestDeletesLateOldEvents(t *testing.T) {
 	from := postgres.FirstKept(time.Now(), 2)
 	for range 2 {
 		d.insert(t, by("ann", events(5, from.AddDate(0, 0, -5), time.Hour)))
-		d.worker.nextDrop = time.Time{}
 		stop := d.start(t)
+		d.waitUntilCopied(t)
+		stop()
+		// Any transaction on the database server can delay copying until after the hourly look
+		// for old events. This is the next one.
+		d.worker.nextDrop = time.Time{}
+		stop = d.start(t)
 		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-			d.waitUntilCopied(t)
 			if n, err := d.to.Count(t.Context()); err == nil && n == 0 {
 				break
 			}
