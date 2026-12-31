@@ -126,10 +126,7 @@ func (s *Store) CreateTables(ctx context.Context) error {
 	if len(s.nodes) > 1 {
 		return s.createCopies(ctx)
 	}
-	if err := s.nodes[0].conn.Exec(ctx, schema); err != nil {
-		return err
-	}
-	for _, sql := range []string{linksSchema, activitySchema, activityFilledSQL, activityViewSQL} {
+	for _, sql := range []string{schema, linksSchema, activitySchema, activityFilledSQL, activityViewSQL, deletingSchema} {
 		if err := s.nodes[0].conn.Exec(ctx, sql); err != nil {
 			return err
 		}

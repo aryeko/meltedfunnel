@@ -161,6 +161,9 @@ func (c *CopySource) NextNew(ctx context.Context) (*Batch, time.Time, error) {
 	if b.to == b.from {
 		return nil, oldest, nil
 	}
+	if err := c.deleteLate(ctx, b.from, b.to); err != nil {
+		return nil, oldest, fmt.Errorf("delete late events of deleted people: %w", err)
+	}
 	err = c.conn.QueryRow(ctx, `UPDATE copy_state SET batch = batch + 1, copying_below = $1
 		RETURNING copy_id || ':' || batch, batch`, b.to).Scan(&b.Token, &b.number)
 	return b, oldest, err
@@ -275,7 +278,7 @@ func WaitUntilCopied(ctx context.Context, conn *pgx.Conn) error {
 		var done bool
 		err := conn.QueryRow(ctx, `
 			SELECT NOT EXISTS (SELECT FROM copy_old_weeks) AND copying_below IS NULL
-				AND logins_linked AND links_sent = links_version AND NOT EXISTS (
+				AND deleting IS NULL AND logins_linked AND links_sent = links_version AND NOT EXISTS (
 				SELECT FROM events WHERE stored_xid >= copied_below AND stored_xid > '0')
 			FROM copy_state`).Scan(&done)
 		if err != nil || done {
@@ -335,10 +338,12 @@ func weeksBefore(ctx context.Context, q querier, before time.Time) ([]time.Time,
 	return weeks, err
 }
 
-// CountWeek counts the copied events in a week's partition.
+// CountWeek counts the copied events in a week's partition, without those of deleted people.
 func (c *CopySource) CountWeek(ctx context.Context, week time.Time) (n uint64, err error) {
-	err = c.conn.QueryRow(ctx, `SELECT count(*) FROM `+partitionName(week)+
-		` WHERE stored_xid < (SELECT copied_below FROM copy_state)`).Scan(&n)
+	err = c.conn.QueryRow(ctx, `SELECT count(*) FROM `+partitionName(week)+` AS e
+		WHERE stored_xid < (SELECT copied_below FROM copy_state) AND NOT EXISTS (
+			SELECT FROM (`+pendingSQL+`) AS d
+			WHERE d.project_id = e.project_id AND d.distinct_id = e.distinct_id AND e.stored_xid < d.copied_below)`).Scan(&n)
 	return n, err
 }
 

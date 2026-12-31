@@ -285,6 +285,70 @@ func TestSurvivesLosingEitherServer(t *testing.T) {
 	}
 }
 
+// While a server is down, the other deletes people and old months. It must not answer again before
+// it has deleted them too.
+func TestDeletesOnAServerThatWasDown(t *testing.T) {
+	base, servers := newCopies(t)
+	url, proxies := newProxies(t, base)
+	store := openStore(t, url)
+	if err := store.CreateTables(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	month := func(id string, from time.Time) func(func(*postgres.Event) error) error {
+		return func(add func(*postgres.Event) error) error {
+			return batch(0, 10)(func(e *postgres.Event) error {
+				e.DistinctID, e.Timestamp, e.ReceivedAt = id, from, from
+				return add(e)
+			})
+		}
+	}
+	old, kept := at.AddDate(0, -2, 0), at
+	for token, read := range map[string]func(func(*postgres.Event) error) error{
+		"a:1": month("ann", kept), "a:2": month("bob's \\ id", kept), "a:3": month("cid", old), "a:4": month("cid", kept),
+	} {
+		if _, err := store.Insert(t.Context(), token, read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(want uint64, servers ...driver.Conn) {
+		t.Helper()
+		for i, server := range servers {
+			if n := rows(t, server, "events_v2"); n != want {
+				t.Errorf("server %d of these has %d events, want %d", i, n, want)
+			}
+		}
+	}
+	if err := store.DeletePeople(t.Context(), 1, []string{"bob's \\ id", "nobody"}); err != nil {
+		t.Fatal(err)
+	}
+	expect(30, servers...) // without waiting
+
+	exec(t, servers[1], "SYSTEM STOP REPLICATION QUEUES events_v2")
+	exec(t, servers[1], "SYSTEM STOP MERGES events_v2")
+	proxies[1].set(true)
+	if err := store.DeletePeople(t.Context(), 1, []string{"ann"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Expire(t.Context(), time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	expect(10, servers[0])
+	if n := rows(t, servers[1], "events_v2"); n == 10 {
+		t.Fatal("the other server deleted them too, so this tests nothing")
+	}
+	proxies[1].set(false)
+	for range 30 { // longer than it takes to find the server again
+		if n, err := store.Count(t.Context()); err != nil || n != 10 {
+			t.Fatalf("%d events, %v, want 10", n, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	exec(t, servers[1], "SYSTEM START MERGES events_v2")
+	exec(t, servers[1], "SYSTEM START REPLICATION QUEUES events_v2")
+	eventually(t, servers[1], "events_v2", 10)
+	eventually(t, servers[1], "(SELECT DISTINCT distinct_id FROM activity)", 1)
+}
+
 // A server is lost with a batch that no other has, and replaced by an empty one.
 func TestStoresABatchThatWasLost(t *testing.T) {
 	url, servers := newCopies(t)

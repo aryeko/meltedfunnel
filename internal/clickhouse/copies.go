@@ -84,16 +84,20 @@ func (s *Store) check(ctx context.Context) {
 	for _, n := range s.nodes {
 		all.Go(func() {
 			state := int32(down)
-			var tables, delay, missing, views uint64
+			var tables, delay, missing, views, deletes uint64
 			err := n.checks.QueryRow(ctx, `SELECT count(), max(absolute_delay), toUInt64(sum(inserts_in_queue)),
-				(SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'activity_view') FROM system.replicas
-				WHERE database = currentDatabase() AND table IN `+tableNames).Scan(&tables, &delay, &missing, &views)
+				(SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'activity_view'),
+				(SELECT count() FROM system.mutations WHERE database = currentDatabase() AND NOT is_done AND command LIKE '%_row_exists%')
+					+ (SELECT count() FROM system.replication_queue WHERE database = currentDatabase() AND type = 'DROP_RANGE')
+				FROM system.replicas
+				WHERE database = currentDatabase() AND table IN `+tableNames).Scan(&tables, &delay, &missing, &views, &deletes)
 			created := int(tables) == len(copiedTables) && views == 1
 			switch {
 			case err != nil:
 			// The delay counts from when a part was written. One that was merged just now looks
-			// new even if its events are old, so a server that was not ready has to fetch all.
-			case created && time.Duration(delay)*time.Second <= maxDelay && (missing == 0 || n.state.Load() == ready):
+			// new even if its events are old, so a server that was not ready has to fetch all. It also has
+			// to delete what the others deleted meanwhile.
+			case created && time.Duration(delay)*time.Second <= maxDelay && (missing+deletes == 0 || n.state.Load() == ready):
 				state = ready
 			default:
 				state = behind
@@ -287,8 +291,10 @@ func (s *Store) createCopies(ctx context.Context) error {
 		}
 	}
 	for _, n := range slices.Concat(single, copied, empty) {
-		if err := n.conn.Exec(ctx, activityViewSQL); err != nil {
-			return fmt.Errorf("create the view on %s: %w", n.addr, err)
+		for _, sql := range []string{activityViewSQL, deletingSchema} { // these are not copied
+			if err := n.conn.Exec(ctx, sql); err != nil {
+				return fmt.Errorf("create tables on %s: %w", n.addr, err)
+			}
 		}
 	}
 	s.check(ctx)

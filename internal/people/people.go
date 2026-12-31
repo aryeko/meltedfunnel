@@ -17,8 +17,8 @@ const (
 	Alias    = "$create_alias"
 )
 
-// maxIDBytes is the longest distinct_id that an event can have.
-const maxIDBytes = 200
+// MaxIDBytes is the longest distinct_id that an event can have.
+const MaxIDBytes = 200
 
 // Login says that Other belongs to the person of Known.
 type Login struct {
@@ -75,7 +75,7 @@ var (
 )
 
 func usable(id string) bool {
-	if len(id) > maxIDBytes || strings.TrimSpace(id) == "" || strings.Contains(id, "\x00") {
+	if len(id) > MaxIDBytes || strings.TrimSpace(id) == "" || strings.Contains(id, "\x00") {
 		return false
 	}
 	for _, quote := range []string{`"`, `'`} {
