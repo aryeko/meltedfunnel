@@ -31,6 +31,9 @@ answered `ok` and skipped. Send the same timestamp again when you retry. A datab
 already holds duplicates, from a version before this rule, stops the server from starting
 until they are deleted.
 
+`drop` means that an event can never be stored, and `details` says why. With a [limit on how long events
+are kept](operations.md#delete-old-events), that includes `event_too_old`.
+
 On a website, use the [browser SDK](sdk.md). Pages of every site may send events. For them there is a second path,
 `/i/v1/e`, which does the same: common lists of ad blockers block the long one. Queries can't be
 sent from other sites.

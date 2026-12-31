@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ func (r *result) add(outcome, details string) {
 
 // Handler answers capture requests.
 type Handler struct {
+	// KeepMonths is how many months are kept, without the current one, or 0 for all.
+	KeepMonths int
+
 	writer  *ingest.Writer
 	keys    *access.Keys
 	metrics *metrics.Metrics
@@ -103,6 +107,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b.events[i].ProjectID = projectID
 		b.events[i].ReceivedAt = receivedAt
 	}
+	// Storing one that is deleted again within the hour would break the promise of ok.
+	firstKept := postgres.FirstKept(receivedAt, h.KeepMonths)
+	b.events = slices.DeleteFunc(b.events, func(e postgres.Event) bool {
+		if !e.Expired(firstKept) {
+			return false
+		}
+		b.results[e.UUID].add(resultDrop, "event_too_old")
+		return true
+	})
 	var lastErr error
 	failed := 0
 	for i, err := range h.writer.Write(r.Context(), b.events) {
