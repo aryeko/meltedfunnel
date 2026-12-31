@@ -42,14 +42,16 @@ limit deletes everything that is older, so check the number, and make a backup i
 - An event that a wrong clock put in the future is as old as its arrival.
 - Weekly users and retention lose these months too. Someone's first signup is then the first one
   that is kept.
+- Charts say from which day on events are kept, if their dates reach back further.
 - IDs that a login joined are forgotten once that person has no events left.
 
 ### Delete a person
 
-[The API](api.md#delete-a-person) deletes one person. Deletions take turns with copying new events, so
-charts can be a little further behind while one runs. For later events of the same person, Postgres
-keeps a hash of each ID and the time of the deletion. If several servers run, one that did not do
-the deletion can show earlier answers for as long as `QUERY_CACHE` says.
+Open the person in the dashboard, or use [the API](api.md#delete-a-person). Settings lists all
+deletions. They take turns with copying new events, so charts can be a little further behind while
+one runs. For later events of the same person, Postgres keeps a hash of each ID and the time of the
+deletion. If several servers run, one that did not do the deletion can show earlier answers for as
+long as `QUERY_CACHE` says.
 
 Deleting, also of old events, first only hides some rows. After 02:00 UTC, or when it next runs, the
 server deletes these people's events from Postgres, frees their space there, and writes ClickHouse's

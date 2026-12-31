@@ -108,16 +108,26 @@ func listOf[From, To any](from []From, convert func(From) To) list[To] {
 }
 
 type project struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	IsDemo   bool   `json:"is_demo"`
-	APIToken string `json:"api_token,omitempty"` // the write key, only when it is new
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	IsDemo bool   `json:"is_demo"`
+	// The first day that is kept, only if older events were deleted.
+	EventsFrom string `json:"events_from,omitempty"`
+	APIToken   string `json:"api_token,omitempty"` // the write key, only when it is new
 }
 
 func listProjects(h *Handler, r *http.Request, _ func(any) error) (int, any, error) {
+	from, err := h.store.EventsFrom(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	first := ""
+	if from.Year() > 1 {
+		first = from.Format(time.DateOnly)
+	}
 	projects, err := h.store.Projects(r.Context())
 	return http.StatusOK, listOf(projects, func(p postgres.Project) project {
-		return project{ID: p.ID, Name: p.Name, IsDemo: p.Demo}
+		return project{ID: p.ID, Name: p.Name, IsDemo: p.Demo, EventsFrom: first}
 	}), err
 }
 

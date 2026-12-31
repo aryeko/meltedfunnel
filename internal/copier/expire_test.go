@@ -105,6 +105,9 @@ func TestDeletesOldEvents(t *testing.T) {
 			if n := count(t, d.db, `SELECT count(*) FROM person_links WHERE person_id = 'gone'`); n > 0 {
 				t.Errorf("%d IDs of a person without events are left", n)
 			}
+			if first, err := d.from.EventsFrom(t.Context()); err != nil || !first.Equal(from) {
+				t.Errorf("events are kept from %s on, want %s (%v)", first, from, err)
+			}
 			// New events are still copied, and the check of both databases holds.
 			d.insert(t, by("stays-anon", events(10, time.Now().Add(-time.Hour), time.Hour)))
 			d.waitUntilCopied(t)

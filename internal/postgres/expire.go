@@ -40,6 +40,12 @@ func (c *CopySource) Expiring(ctx context.Context) (from time.Time, unfinished b
 	return from, unfinished, err
 }
 
+// EventsFrom returns the first day whose events are kept, or the year 1 if none were deleted.
+func (s *Store) EventsFrom(ctx context.Context) (from time.Time, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT events_from FROM copy_state`).Scan(&from)
+	return from, err
+}
+
 // StartExpiring records that ClickHouse is about to lose this many events, all those before a
 // time. No batch may be unfinished.
 func (c *CopySource) StartExpiring(ctx context.Context, from time.Time, events uint64) error {

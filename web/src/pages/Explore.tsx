@@ -15,6 +15,7 @@ import { guessSignup, showValue } from '../lib/words';
 import { DateSelect } from '../parts/DateSelect';
 import { NameDialog } from '../parts/Dialogs';
 import { Filters } from '../parts/Filters';
+import { KeptFrom } from '../parts/KeptFrom';
 import { ChartStage } from '../parts/Stages';
 import { useChart } from '../parts/useChart';
 import type { Drawn } from '../parts/useChart';
@@ -108,6 +109,7 @@ function Question({ project, events, of }: { project: Project; events: string[];
           <Select add free label="Add a step" hideLabel placeholder="Step" options={listOf(events)} onChange={(e) => set({ chart: { ...chart, steps: [...chart.steps, e] } })} />
         )}
       </div>
+      <KeptFrom first={project.events_from} charts={[chart]} range={range} />
       <ChartStage {...loaded} step={step} />
       {loaded.data && !loaded.error && <Numbers {...loaded.data} />}
       {saving && <Save project={project.id} chart={chart} onClose={() => setSaving(false)} />}

@@ -218,7 +218,7 @@ curl -b cookies http://localhost:8000/api/projects/ -d '{"name": "My app"}'
 
 | Path under `/api/projects/` | What it has |
 |---|---|
-| | All projects. A new one comes with a write key |
+| | All projects. A new one comes with a write key. `events_from` is the first day that is kept, if older events were deleted |
 | `1/keys/` | Keys that send events (`"kind": "write"`) ask questions (`"read"`) or delete people (`"delete"`). `DELETE` ends one at once |
 | `1/dashboards/` | Boards: `filters` holds the dates and property filters of all their charts |
 | `1/insights/` | Charts: a `query` as above without its `dateRange`, because the dates are the board's |
