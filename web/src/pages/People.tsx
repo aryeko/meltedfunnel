@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { BlockCity, describeBlock } from '../charts/BlockCity';
 import type { Block } from '../charts/BlockCity';
 import { count, percent } from '../format';
-import { askEvents, inProject } from '../lib/api';
+import { askEvents, inProject, request } from '../lib/api';
 import type { Board, List, Person, Project, StoredEvent } from '../lib/api';
 import { fromQuery } from '../lib/chart';
 import type { Chart } from '../lib/chart';
@@ -13,6 +13,7 @@ import type { Range } from '../lib/dates';
 import { nameWeek, newestFullWeek } from '../lib/headline';
 import { Link, go } from '../lib/router';
 import { guessSignup, humanize } from '../lib/words';
+import { ConfirmDialog } from '../parts/Dialogs';
 import { joinWords } from '../parts/Stages';
 import { useChart } from '../parts/useChart';
 import { useTitle } from '../parts/useTitle';
@@ -86,12 +87,22 @@ export function PersonPage({ project, id }: { project: Project; id: string }) {
   useTitle(id);
   const { data, error, reload } = useGet<List<Person>>(inProject(project.id, `/persons/?distinct_id=${encodeURIComponent(id)}`));
   const person = data?.results[0];
+  const [asking, setAsking] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const joining = useSignupEvent(project.id);
   const own = person?.distinct_ids[0];
   const { data: first } = useLoad(person && joining ? `${project.id} ${own} ${joining}` : null, (signal) =>
     askEvents(project.id, { personId: own, event: joining, orderBy: ['timestamp ASC'], limit: 1, after: justBefore(person!.first_seen_at), before: justAfter(person!.last_seen_at) }, signal));
   if (error) return <Card><Notice kind="error" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice></Card>;
   if (!data) return <Notice kind="loading">Loading</Notice>;
+  if (deleted) {
+    return (
+      <>
+        <PageTitle title="This person is being deleted"><Find project={project.id} /></PageTitle>
+        <Card><Notice kind="empty" action={<Button onClick={() => go(`/p/${project.id}/settings`)}>See all deletions</Button>}>They leave the charts within seconds, and the disk the next night.</Notice></Card>
+      </>
+    );
+  }
   if (!person) {
     return (
       <>
@@ -116,8 +127,18 @@ export function PersonPage({ project, id }: { project: Project; id: string }) {
             { label: 'Last seen', value: showMoment(person.last_seen_at) },
             { label: 'Events', value: count(person.event_count) },
           ]} />
+          <div className="mf-row"><Button onClick={() => setAsking(true)}>Delete this person</Button></div>
         </Card>
       </div>
+      {asking && (
+        <ConfirmDialog title={`Delete ${own}?`} verb="Delete person" onClose={() => setAsking(false)} onConfirm={async () => {
+          await request('POST', inProject(project.id, '/persons/bulk_delete/'), { distinct_ids: [own], delete_events: true });
+          setAsking(false);
+          setDeleted(true);
+        }}>
+          {person.event_count === 1 ? 'Their only event goes' : `All ${count(person.event_count)} events go`}{others.length ? `, from all ${person.distinct_ids.length} IDs` : ''}. If your app sends this ID again, a new person starts. This cannot be undone.
+        </ConfirmDialog>
+      )}
     </>
   );
 }

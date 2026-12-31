@@ -108,8 +108,9 @@ flowchart LR
 
 ## Status
 
-Steps 0 to 5, the dashboard and the browser SDK are done. Still missing for version 1.0: backup and
-restore, deleting one person's data, a limit on how long events are kept, and packaged releases.
+Steps 0 to 5, the dashboard and the browser SDK are done. So are deleting one person's data and
+[a limit on how long events are kept](docs/operations.md#delete-old-events). Still missing for
+version 1.0: backup and restore, and packaged releases.
 Copies of ClickHouse on more than one server are [in progress](https://github.com/aryeko/meltedfunnel/pull/26).
 
 Until 1.0, treat it as something to learn from and try out, not as the only home of data you need.

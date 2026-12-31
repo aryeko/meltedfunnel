@@ -14,6 +14,7 @@ import { ChartCard } from '../parts/ChartCard';
 import { DateSelect } from '../parts/DateSelect';
 import { ConfirmDialog, NameDialog } from '../parts/Dialogs';
 import { Filters } from '../parts/Filters';
+import { KeptFrom } from '../parts/KeptFrom';
 import { ChartStage } from '../parts/Stages';
 import { useChart } from '../parts/useChart';
 import { useTitle } from '../parts/useTitle';
@@ -91,6 +92,7 @@ function BoardPage({ project, id, boards, onChange }: { project: Project; id: nu
         {changed && <Button onClick={keep}>Keep this view</Button>}
         <Button kind={main ? 'solid' : 'line'} onClick={() => go(explore)}>New chart</Button>
       </PageTitle>
+      <KeptFrom first={project.events_from} range={range} />
       {failed && <p className="mf-error" role="alert">{failed}</p>}
       {main ? <Tile key={main.insight.id} {...common} {...main} stage /> : (
         <Card><Notice kind="empty" action={<Button kind="solid" onClick={() => go(explore)}>Make the first chart</Button>}>This board is empty.</Notice></Card>
