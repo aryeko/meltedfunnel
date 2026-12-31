@@ -3,13 +3,17 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // A person is deleted by the copy worker, between two batches, like events that are too old: see
-// expire.go. What stays is a hash of each ID and the time. An event of that ID from before then
+// expire.go. Queries ask ClickHouse, so the events leave that first. Finding them here takes
+// seconds for each week, so they stay until the next night, see StartWiping. What stays for good is a hash of each ID and the time. An event of that ID from before then
 // can still arrive, for example from a phone that was offline, and is deleted before it is copied.
 
 // Deletion is a request to delete everyone who has one of some IDs.
@@ -21,6 +25,9 @@ type Deletion struct {
 	HiddenAt    *time.Time // when nobody could query the events any more
 	WipedAt     *time.Time // when they were wiped, see StartWiping
 }
+
+// deletedAtOnce is how many events one transaction deletes.
+const deletedAtOnce = 1000
 
 const deletionColumns = `id, ids, CASE WHEN hidden_at IS NULL THEN 0 ELSE events END, requested_at, hidden_at, wiped_at`
 
@@ -87,7 +94,8 @@ func (c *CopySource) StartDeletion(ctx context.Context, d *DueDeletion, events u
 		if done.RowsAffected() == 0 {
 			return errors.New("a batch or a deletion is unfinished")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE deletions SET started_at = now(), distinct_ids = $2, ids = $3, events = $4 WHERE id = $1`,
+		if _, err := tx.Exec(ctx, `UPDATE deletions SET started_at = now(), distinct_ids = $2, ids = $3, events = $4,
+			copied_below = (SELECT copied_below FROM copy_state) WHERE id = $1`,
 			d.ID, d.IDs, len(d.IDs), events); err != nil {
 			return err
 		}
@@ -99,11 +107,8 @@ func (c *CopySource) StartDeletion(ctx context.Context, d *DueDeletion, events u
 	})
 }
 
-// DeletePeople deletes the copied events and the links of a started deletion.
-func (c *CopySource) DeletePeople(ctx context.Context, d *DueDeletion) error {
-	if err := c.deleteCopied(ctx, `project_id = $1 AND distinct_id IN (SELECT unnest($2::text[]))`, d.ProjectID, d.IDs); err != nil {
-		return err
-	}
+// DeleteLinks deletes the links of a started deletion.
+func (c *CopySource) DeleteLinks(ctx context.Context, d *DueDeletion) error {
 	_, err := c.conn.Exec(ctx, `DELETE FROM person_links WHERE project_id = $1 AND distinct_id = ANY($2)`, d.ProjectID, d.IDs)
 	return err
 }
@@ -135,42 +140,122 @@ func (c *CopySource) deleteLate(ctx context.Context, from, to uint64) error {
 	return err
 }
 
-// StartWiping returns the time of the database, and frees the space of what was deleted before
-// then. New rows overwrite it, and the files of a week go when Postgres no longer keeps that week.
-// To rewrite them at once, VACUUM FULL would stop new events for as long as it takes.
+// pendingSQL selects the IDs of hidden people whose events can still be in Postgres.
+const pendingSQL = `SELECT project_id, unnest(distinct_ids) AS distinct_id, copied_below
+	FROM deletions WHERE hidden_at IS NOT NULL AND wiped_at IS NULL`
+
+// StartWiping returns the time of the database, deletes the events of everyone who was hidden
+// before then, and frees their space. New rows overwrite it, and the files of a week go when
+// Postgres no longer keeps that week. To rewrite them at once, VACUUM FULL would stop new events
+// for as long as it takes.
 func (s *Store) StartWiping(ctx context.Context) (at time.Time, err error) {
-	var deleted bool
-	var next string // every transaction that deleted something so far has an earlier number
-	err = s.pool.QueryRow(ctx, `SELECT now(), pg_snapshot_xmax(pg_current_snapshot())::text,
-		EXISTS (SELECT FROM deletions WHERE hidden_at IS NOT NULL AND wiped_at IS NULL)`).Scan(&at, &next, &deleted)
-	if err != nil || !deleted {
+	var hidden bool
+	err = s.pool.QueryRow(ctx, `SELECT now(), EXISTS (`+pendingSQL+`)`).Scan(&at, &hidden)
+	if err != nil || !hidden {
 		return at, err
 	}
-	// VACUUM keeps what a transaction from before the deletion can still see.
-	var old bool
-	for range 30 {
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_stat_activity
-			WHERE pid <> pg_backend_pid() AND age(backend_xmin) > age($1::text::xid8::xid))`, next).Scan(&old); err != nil {
-			return at, err
-		}
-		if !old {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return at, ctx.Err()
-		case <-time.After(time.Second):
-		}
+	if err := s.deleteHidden(ctx); err != nil {
+		return at, fmt.Errorf("delete the events of deleted people: %w", err)
 	}
-	if old {
-		return at, errors.New("a transaction in Postgres has been open since before a deletion")
+	if err := s.waitForOlder(ctx); err != nil {
+		return at, err
 	}
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return at, err
+	}
+	defer conn.Release()
+	// As gentle as autovacuum, because it reads files that new events are written to.
+	if _, err := conn.Exec(ctx, `SET vacuum_cost_delay = '2ms'`); err != nil {
+		return at, err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `RESET vacuum_cost_delay`)
 	for _, sql := range []string{"VACUUM events", "VACUUM person_links"} {
-		if _, err := s.pool.Exec(ctx, sql); err != nil {
+		if _, err := conn.Exec(ctx, sql); err != nil {
 			return at, err
 		}
 	}
 	return at, nil
+}
+
+// deleteHidden deletes the events of hidden people. No index finds them, so it reads every week.
+// Nothing can be copied while a transaction is open that has deleted something, so it reads
+// first, and then deletes a few at a time.
+func (s *Store) deleteHidden(ctx context.Context) error {
+	// An early event moves from the default partition to a new one when its week begins. So the
+	// default one is read before the others are listed.
+	if err := s.deleteHiddenFrom(ctx, "events_default"); err != nil {
+		return err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT relid::regclass::text FROM pg_partition_tree('events')
+		WHERE isleaf AND relid <> 'events_default'::regclass`)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		err := s.deleteHiddenFrom(ctx, name)
+		var gone *pgconn.PgError
+		if errors.As(err, &gone) && gone.Code == "42P01" { // the week was dropped meanwhile
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) deleteHiddenFrom(ctx context.Context, partition string) error {
+	type key struct {
+		ProjectID int64
+		UUID      [16]byte
+		Timestamp time.Time
+	}
+	rows, err := s.pool.Query(ctx, `SELECT e.project_id, e.uuid, e.timestamp FROM `+partition+` AS e
+		JOIN (`+pendingSQL+`) AS d USING (project_id, distinct_id) WHERE e.stored_xid < d.copied_below`)
+	if err != nil {
+		return err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowToStructByPos[key])
+	if err != nil {
+		return err
+	}
+	for some := range slices.Chunk(keys, deletedAtOnce) {
+		var batch pgx.Batch // one transaction
+		for _, k := range some {
+			batch.Queue(`DELETE FROM events WHERE project_id = $1 AND uuid = $2 AND timestamp = $3`, k.ProjectID, k.UUID, k.Timestamp)
+		}
+		if err := s.pool.SendBatch(ctx, &batch).Close(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// waitForOlder waits until no transaction is left from before now. VACUUM keeps what such a
+// transaction can still see.
+func (s *Store) waitForOlder(ctx context.Context) error {
+	var next string // every transaction so far has an earlier number
+	if err := s.pool.QueryRow(ctx, `SELECT pg_snapshot_xmax(pg_current_snapshot())::text`).Scan(&next); err != nil {
+		return err
+	}
+	for range 30 {
+		var old bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_stat_activity
+			WHERE pid <> pg_backend_pid() AND age(backend_xmin) > age($1::text::xid8::xid))`, next).Scan(&old); err != nil || !old {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return errors.New("a transaction in Postgres has been open since before a deletion")
 }
 
 // Wiped records that everything that was deleted before a time is wiped, and forgets the IDs of

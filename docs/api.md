@@ -197,9 +197,9 @@ The answer is `202`, because the work starts about a second later. `GET` on
 
 | `status` | What it means |
 |---|---|
-| `pending` | The request waits. During an upgrade that can take a while |
+| `pending` | The request waits. During an upgrade, or while files are rewritten at night, that can take a while |
 | `hidden` | No query finds these people any more. `distinct_ids` and `events` say how many went |
-| `wiped` | The events have left ClickHouse's files, and Postgres has freed their space. This happens after 02:00 UTC. [What stays for longer](operations.md#delete-a-person) |
+| `wiped` | The events have left ClickHouse's files and Postgres, which has freed their space. This happens after 02:00 UTC. [What stays for longer](operations.md#delete-a-person) |
 
 - `delete_events` must be `true`, because nothing else is stored about a person.
 - An event from before the deletion that arrives later is deleted too. New events with the same ID

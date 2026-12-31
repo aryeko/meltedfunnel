@@ -338,10 +338,12 @@ func weeksBefore(ctx context.Context, q querier, before time.Time) ([]time.Time,
 	return weeks, err
 }
 
-// CountWeek counts the copied events in a week's partition.
+// CountWeek counts the copied events in a week's partition, without those of deleted people.
 func (c *CopySource) CountWeek(ctx context.Context, week time.Time) (n uint64, err error) {
-	err = c.conn.QueryRow(ctx, `SELECT count(*) FROM `+partitionName(week)+
-		` WHERE stored_xid < (SELECT copied_below FROM copy_state)`).Scan(&n)
+	err = c.conn.QueryRow(ctx, `SELECT count(*) FROM `+partitionName(week)+` AS e
+		WHERE stored_xid < (SELECT copied_below FROM copy_state) AND NOT EXISTS (
+			SELECT FROM (`+pendingSQL+`) AS d
+			WHERE d.project_id = e.project_id AND d.distinct_id = e.distinct_id AND e.stored_xid < d.copied_below)`).Scan(&n)
 	return n, err
 }
 

@@ -116,10 +116,10 @@ func (s *Store) Active(ctx context.Context, ids []people.ID) (map[people.ID]bool
 }
 
 // DELETE only hides rows: they stay in the files until ClickHouse merges these, which it may
-// never do for large ones. Wipe rewrites every file that has hidden rows, one month at a time, so
-// that another deletion never waits for more than that. Events can be inserted and deleted
-// meanwhile.
-func (s *Store) Wipe(ctx context.Context) error {
+// never do for large ones. Wipe rewrites every file that has hidden rows, one month at a time. It
+// passes the work for each month to do, which must call it. Events can be inserted meanwhile, but
+// a DELETE would wait for the month.
+func (s *Store) Wipe(ctx context.Context, do func(rewrite func() error) error) error {
 	type partition struct{ table, id string }
 	partitions, err := collect(ctx, s.conn, func(rows driver.Rows) (p partition, err error) { return p, rows.Scan(&p.table, &p.id) },
 		`SELECT DISTINCT table, partition_id FROM system.parts
@@ -128,14 +128,32 @@ func (s *Store) Wipe(ctx context.Context) error {
 		return err
 	}
 	for _, p := range partitions {
-		if err := s.conn.Exec(ctx, "ALTER TABLE "+p.table+" APPLY DELETED MASK IN PARTITION ID $1", p.id); err != nil {
-			return fmt.Errorf("wipe %s of %s: %w", p.id, p.table, err)
-		}
-		if err := s.waitForMutations(ctx, p.table); err != nil {
+		if err := do(func() error { return s.wipePartition(ctx, p.table, p.id) }); err != nil {
 			return fmt.Errorf("wipe %s of %s: %w", p.id, p.table, err)
 		}
 	}
 	return nil
+}
+
+// wipePartition rewrites at most two files at once, or queries would have to share the CPUs with
+// up to 13. The setting says how many of the places for merges must be free for the next file.
+func (s *Store) wipePartition(ctx context.Context, table, id string) (err error) {
+	const setting = "number_of_free_entries_in_pool_to_execute_mutation"
+	var places float64
+	if err := s.conn.QueryRow(ctx, `SELECT arrayProduct(groupArray(toFloat64(value))) FROM system.server_settings
+		WHERE name IN ('background_pool_size', 'background_merges_mutations_concurrency_ratio')`).Scan(&places); err != nil {
+		return err
+	}
+	if err := s.conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY SETTING %s = %d", table, setting, max(int(places)-1, 0))); err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, s.conn.Exec(context.WithoutCancel(ctx), "ALTER TABLE "+table+" RESET SETTING "+setting))
+	}()
+	if err := s.conn.Exec(ctx, "ALTER TABLE "+table+" APPLY DELETED MASK IN PARTITION ID $1", id); err != nil {
+		return err
+	}
+	return s.waitForMutations(ctx, table)
 }
 
 // Hidden returns how many files still have deleted rows.
