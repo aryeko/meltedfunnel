@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS deletions (
     events       bigint      NOT NULL DEFAULT 0,
     requested_at timestamptz NOT NULL DEFAULT now(),
     started_at   timestamptz, -- from then on distinct_ids has all IDs of these people
+    copied_below xid8,        -- their events from earlier transactions are the ones to delete
     hidden_at    timestamptz,
     wiped_at     timestamptz
 );

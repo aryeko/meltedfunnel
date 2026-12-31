@@ -47,13 +47,15 @@ limit deletes everything that is older, so check the number, and make a backup i
 ### Delete a person
 
 [The API](api.md#delete-a-person) deletes one person. Deletions take turns with copying new events, so
-charts can be further behind while one runs. For later events of the same person, Postgres keeps a
-hash of each ID and the time of the deletion. If several servers run, one that did not do the
-deletion can show earlier answers for as long as `QUERY_CACHE` says.
+charts can be a little further behind while one runs. For later events of the same person, Postgres
+keeps a hash of each ID and the time of the deletion. If several servers run, one that did not do
+the deletion can show earlier answers for as long as `QUERY_CACHE` says.
 
 Deleting, also of old events, first only hides some rows. After 02:00 UTC, or when it next runs, the
-server writes ClickHouse's files again without them, and frees their space in Postgres. Three
-things can stay on the disk for longer, where no query reaches them:
+server deletes these people's events from Postgres, frees their space there, and writes ClickHouse's
+files again without them. It does this slowly, to leave room for queries, and a new deletion can
+wait for minutes meanwhile. Three things can stay on the disk for longer, where no query reaches
+them:
 
 - Freed space in Postgres, until new rows overwrite it. The files of a week are deleted once it is
   older than `KEEP_WEEKS`.

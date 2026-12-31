@@ -40,9 +40,8 @@ func (w *Worker) finishStarted(ctx context.Context, source *postgres.CopySource)
 }
 
 func (w *Worker) finishDeletion(ctx context.Context, source *postgres.CopySource, d *postgres.DueDeletion) error {
-	// ClickHouse must never have fewer events of a week than Postgres.
-	if err := source.DeletePeople(ctx, d); err != nil {
-		return fmt.Errorf("delete people from Postgres: %w", err)
+	if err := source.DeleteLinks(ctx, d); err != nil {
+		return fmt.Errorf("delete links from Postgres: %w", err)
 	}
 	if err := w.To.DeletePeople(ctx, d.ProjectID, d.IDs); err != nil {
 		return fmt.Errorf("delete people from ClickHouse: %w", err)

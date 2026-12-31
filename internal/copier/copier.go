@@ -34,6 +34,8 @@ type Worker struct {
 	Deleted    func() // called after people were deleted, or nil
 
 	nextDrop time.Time
+	// Held while files are rewritten: a DELETE would wait for that, and the next batch with it.
+	rewriting sync.Mutex
 }
 
 // Run copies until ctx ends. After any error it starts again where it was.
@@ -157,6 +159,10 @@ func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bo
 	if source.Upgrading() {
 		return more, w.finishUpgrade(ctx, source)
 	}
+	if !w.rewriting.TryLock() {
+		return more, nil
+	}
+	defer w.rewriting.Unlock()
 	if deleted, err := w.deletePeople(ctx, source); err != nil || deleted {
 		return true, err
 	}

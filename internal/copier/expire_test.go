@@ -203,7 +203,7 @@ func TestWipesHiddenRows(t *testing.T) {
 	if err := d.to.Expire(t.Context(), time.Now().AddDate(1, 0, 0)); err != nil { // all, by when they were received
 		t.Fatal(err)
 	}
-	if err := d.to.Wipe(t.Context()); err != nil {
+	if err := d.to.Wipe(t.Context(), func(rewrite func() error) error { return rewrite() }); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := d.to.Hidden(t.Context()); err != nil || n != 0 {

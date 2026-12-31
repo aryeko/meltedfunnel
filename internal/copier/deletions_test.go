@@ -32,15 +32,15 @@ func (d *databases) waitUntilHidden(t *testing.T) postgres.Deletion {
 // The server can stop at any point. The person must then still go, and nobody else.
 func TestDeletesPeople(t *testing.T) {
 	type stop func(*testing.T, *databases, *postgres.CopySource, *postgres.DueDeletion) error
-	inPostgres := func(t *testing.T, d *databases, source *postgres.CopySource, p *postgres.DueDeletion) error {
-		return source.DeletePeople(t.Context(), p)
+	links := func(t *testing.T, d *databases, source *postgres.CopySource, p *postgres.DueDeletion) error {
+		return source.DeleteLinks(t.Context(), p)
 	}
 	for name, stopAfter := range map[string]stop{
 		"at once":                            nil,
 		"after a stop at the start":          func(*testing.T, *databases, *postgres.CopySource, *postgres.DueDeletion) error { return nil },
-		"after a stop between the databases": inPostgres,
+		"after a stop between the databases": links,
 		"after a stop at the end": func(t *testing.T, d *databases, source *postgres.CopySource, p *postgres.DueDeletion) error {
-			if err := inPostgres(t, d, source, p); err != nil {
+			if err := links(t, d, source, p); err != nil {
 				return err
 			}
 			return d.to.DeletePeople(t.Context(), p.ProjectID, p.IDs)
@@ -99,10 +99,8 @@ func TestDeletesPeople(t *testing.T) {
 			db := clickhousetest.Connect(t, url)
 			nobody := func(when string) {
 				t.Helper()
-				for _, table := range []string{"events", "person_links"} {
-					if n := count(t, d.db, `SELECT count(*) FROM `+table+` WHERE `+gone); n > 0 {
-						t.Errorf("%s: %d rows are left in %s in Postgres", when, n, table)
-					}
+				if n := count(t, d.db, `SELECT count(*) FROM person_links WHERE `+gone); n > 0 {
+					t.Errorf("%s: %d links are left in Postgres", when, n)
 				}
 				for _, table := range []string{"events_v2", "activity", "person_links"} {
 					var n uint64
@@ -131,11 +129,15 @@ func TestDeletesPeople(t *testing.T) {
 			again.Timestamp, again.ReceivedAt = time.Now().Add(time.Second), time.Now().Add(time.Second)
 			d.insert(t, []*postgres.Event{again, login(1, "fay", "", 50)})
 			d.waitUntilCopied(t)
+			finish()
+			d.expectSameWeeks(t)
+			if _, err := d.from.StartWiping(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 			d.expectSame(t, 8)
 			if n := count(t, d.db, `SELECT count(*) FROM events WHERE `+gone); n != 1 {
 				t.Errorf("Dan has %d events after coming back, want 1", n)
 			}
-			finish()
 
 			// The worker must also find nothing wrong when it starts again.
 			finish = d.start(t)
@@ -143,6 +145,55 @@ func TestDeletesPeople(t *testing.T) {
 			d.waitUntilCopied(t)
 		})
 	}
+}
+
+// expectSameWeeks compares what the worker counts before it drops a week from Postgres. Events of
+// people who were deleted only from ClickHouse so far must not count.
+func (d *databases) expectSameWeeks(t *testing.T) {
+	t.Helper()
+	source, err := d.from.OpenCopySource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close(t.Context())
+	weeks, err := source.WeeksBefore(t.Context(), time.Now().AddDate(1, 0, 0))
+	if err != nil || len(weeks) == 0 {
+		t.Fatalf("weeks %v (%v)", weeks, err)
+	}
+	for _, week := range weeks {
+		want, err := d.to.CountWeek(t.Context(), week)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := source.CountWeek(t.Context(), week); err != nil || n != want {
+			t.Errorf("the week of %s has %d events in Postgres (%v), want %d", week.Format(time.DateOnly), n, err, want)
+		}
+	}
+}
+
+// New events must not wait until a deletion can start.
+func TestCopiesWhileFilesAreRewritten(t *testing.T) {
+	d := open(t, postgrestest.NewDatabase(t))
+	if err := d.from.EnsureProject(t.Context(), "Development", "token", "key"); err != nil {
+		t.Fatal(err)
+	}
+	d.insertPeople(t)
+	d.worker.rewriting.Lock()
+	stop := d.start(t)
+	defer stop()
+	d.waitUntilCopied(t)
+	if _, err := d.from.RequestDeletion(t.Context(), 1, []string{"dan"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		d.insert(t, []*postgres.Event{login(1, "fay", "", 50+i)})
+		d.waitUntilCopied(t)
+	}
+	if all, err := d.from.Deletions(t.Context(), 1, 1); err != nil || all[0].HiddenAt != nil {
+		t.Errorf("deleted %+v while files were rewritten (%v)", all, err)
+	}
+	d.worker.rewriting.Unlock()
+	d.waitUntilHidden(t)
 }
 
 func TestForgetsWipedIDs(t *testing.T) {
@@ -195,6 +246,9 @@ func TestForgetsWipedIDs(t *testing.T) {
 	}
 	if n, err := d.to.Hidden(t.Context()); err != nil || n > 0 {
 		t.Errorf("%d files have hidden rows (%v)", n, err)
+	}
+	if n := count(t, d.db, `SELECT count(*) FROM events WHERE project_id = 1 AND distinct_id IN ('dan', 'anon-1', 'anon-3', 'eve')`); n > 0 {
+		t.Errorf("%d events of deleted people are left in Postgres", n)
 	}
 	// Only hashes are left of the IDs.
 	if n := count(t, d.db, `SELECT count(*) FROM deleted_ids WHERE id_hash <> sha256('dan')`); n != 5 {
