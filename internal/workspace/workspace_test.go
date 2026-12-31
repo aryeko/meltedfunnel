@@ -213,3 +213,57 @@ func TestBoardsAndCharts(t *testing.T) {
 	s.ask(t, "GET", "/api/projects/1/"+path, "", http.StatusNotFound)
 	s.ask(t, "GET", "/api/projects/1/dashboards/x/", "", http.StatusNotFound)
 }
+
+func TestDeletesPeople(t *testing.T) {
+	s := setup(t)
+	const path = "/api/projects/1/persons/"
+	accepted := s.ask(t, "POST", path+"bulk_delete/", `{"distinct_ids":["b","a","b"],"delete_events":true}`, http.StatusAccepted)
+	if accepted["status"] != "pending" || accepted["distinct_ids"] != 2.0 {
+		t.Errorf("accepted %v", accepted)
+	}
+	for _, body := range []string{
+		`{"distinct_ids":["a"]}`,
+		`{"distinct_ids":["a"],"delete_events":false}`,
+		`{"distinct_ids":[],"delete_events":true}`,
+		`{"distinct_ids":[""],"delete_events":true}`,
+		`{"distinct_ids":["` + strings.Repeat("a", 201) + `"],"delete_events":true}`,
+		`{"distinct_ids":["a` + strings.Repeat(`","a`, 1000) + `"],"delete_events":true}`,
+		`{"ids":["a"],"delete_events":true}`,
+	} {
+		s.ask(t, "POST", path+"bulk_delete/", body, http.StatusBadRequest)
+	}
+	s.ask(t, "POST", "/api/projects/99/persons/bulk_delete/", `{"distinct_ids":["a"],"delete_events":true}`, http.StatusNotFound)
+
+	key := s.ask(t, "POST", "/api/projects/1/keys/", `{"kind":"delete","name":"Our server"}`, http.StatusCreated)["value"].(string)
+	s.cookie = nil
+	with := func(method, path, key string) int {
+		r := httptest.NewRequest(method, path, strings.NewReader(`{"distinct_ids":["c"],"delete_events":true}`))
+		r.Header.Set("Authorization", "Bearer "+key)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w.Code
+	}
+	for _, tt := range []struct {
+		method, path, key string
+		want              int
+	}{
+		{"POST", path + "bulk_delete/", key, http.StatusAccepted},
+		{"GET", path + "deletion_status/", key, http.StatusOK},
+		{"POST", "/api/projects/2/persons/bulk_delete/", key, http.StatusForbidden},
+		{"GET", "/api/projects/1/keys/", key, http.StatusUnauthorized},
+		{"POST", path + "bulk_delete/", "key", http.StatusUnauthorized},   // it can read
+		{"POST", path + "bulk_delete/", "token", http.StatusUnauthorized}, // it can write
+		{"POST", path + "bulk_delete/", "", http.StatusUnauthorized},
+	} {
+		if got := with(tt.method, tt.path, tt.key); got != tt.want {
+			t.Errorf("%s %s: got %d, want %d", tt.method, tt.path, got, tt.want)
+		}
+	}
+	if _, ok := s.keys.Project(postgres.ReadKey, key); ok {
+		t.Error("a delete key can read")
+	}
+	list, err := s.store.Deletions(t.Context(), 1, 10)
+	if err != nil || len(list) != 2 || list[0].IDs != 1 {
+		t.Errorf("deletions %+v (%v)", list, err)
+	}
+}

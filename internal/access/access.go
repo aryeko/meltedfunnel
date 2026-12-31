@@ -18,18 +18,28 @@ type Access struct {
 // Reader returns the project in the path if the request may ask questions about it: with
 // a read key of the project, or with a session.
 func (a *Access) Reader(r *http.Request) (projectID int64, err error) {
+	return a.with(r, postgres.ReadKey)
+}
+
+// Deleter returns the project in the path if the request may delete people from it: with a
+// delete key of the project, or with a session.
+func (a *Access) Deleter(r *http.Request) (projectID int64, err error) {
+	return a.with(r, postgres.DeleteKey)
+}
+
+func (a *Access) with(r *http.Request, kind postgres.KeyKind) (projectID int64, err error) {
 	header := r.Header.Get("Authorization")
 	if header == "" && a.Login != nil && a.Login.Active(r) {
 		return pathID(r, "project_id", "project")
 	}
 	key, _ := strings.CutPrefix(header, "Bearer ")
-	projectID, ok := a.Keys.Project(postgres.ReadKey, key)
+	projectID, ok := a.Keys.Project(kind, key)
 	if !ok {
-		return 0, unauthorized("Authorization must be Bearer <read key>")
+		return 0, unauthorized("Authorization must be Bearer <" + string(kind) + " key>")
 	}
 	if r.PathValue("project_id") != strconv.FormatInt(projectID, 10) {
 		return 0, &api.Error{Status: http.StatusForbidden, Kind: "authentication_error", Code: "permission_denied",
-			Detail: "the read key is for another project"}
+			Detail: "the " + string(kind) + " key is for another project"}
 	}
 	return projectID, nil
 }

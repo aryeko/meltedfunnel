@@ -46,6 +46,8 @@ func TestCacheKeepsAnswers(t *testing.T) {
 		get("a", false, "3", true) // a fresh answer replaces the old one
 		time.Sleep(time.Minute)
 		get("a", false, "4", false)
+		c.clear() // people were deleted
+		get("a", false, "5", false)
 	})
 }
 

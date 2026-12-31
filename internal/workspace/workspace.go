@@ -25,7 +25,7 @@ const (
 	maxCharts     = 50 // on one board
 )
 
-// Handler answers requests from the admin.
+// Handler answers requests from the admin, and those that delete people.
 type Handler struct {
 	store  *postgres.Store
 	access *access.Access
@@ -59,19 +59,35 @@ func (h *Handler) Register(mux *http.ServeMux) {
 		"PATCH " + project + "/insights/{id}/{$}":  updateChart,
 		"DELETE " + project + "/insights/{id}/{$}": deleteChart,
 	} {
-		mux.Handle(pattern, h.access.Admin(func(w http.ResponseWriter, r *http.Request) {
-			status, body, err := f(h, r, func(into any) error { return api.Read(w, r, into) })
-			switch {
-			case errors.Is(err, postgres.ErrNotFound):
-				api.WriteError(w, api.NotFound("project, key, board or chart"))
-			case err != nil:
+		mux.Handle(pattern, h.access.Admin(h.serve(f)))
+	}
+	for pattern, f := range map[string]answer{
+		"POST " + project + "/persons/bulk_delete/{$}":    deletePeople,
+		"GET " + project + "/persons/deletion_status/{$}": listDeletions,
+	} {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if _, err := h.access.Deleter(r); err != nil {
 				api.WriteError(w, err)
-			case body == nil:
-				w.WriteHeader(status)
-			default:
-				api.Write(w, status, body)
+				return
 			}
-		}))
+			h.serve(f)(w, r)
+		})
+	}
+}
+
+func (h *Handler) serve(f answer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		status, body, err := f(h, r, func(into any) error { return api.Read(w, r, into) })
+		switch {
+		case errors.Is(err, postgres.ErrNotFound):
+			api.WriteError(w, api.NotFound("project, key, board or chart"))
+		case err != nil:
+			api.WriteError(w, err)
+		case body == nil:
+			w.WriteHeader(status)
+		default:
+			api.Write(w, status, body)
+		}
 	}
 }
 
@@ -156,8 +172,8 @@ func createKey(h *Handler, r *http.Request, body func(any) error) (int, any, err
 	if err != nil {
 		return 0, nil, err
 	}
-	if in.Kind != postgres.WriteKey && in.Kind != postgres.ReadKey {
-		return 0, nil, api.Invalid("kind must be write or read")
+	if in.Kind != postgres.WriteKey && in.Kind != postgres.ReadKey && in.Kind != postgres.DeleteKey {
+		return 0, nil, api.Invalid("kind must be write, read or delete")
 	}
 	p, err := h.store.Project(r.Context(), id(r, "project_id"))
 	if err != nil {

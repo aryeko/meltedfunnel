@@ -123,7 +123,8 @@ func run() error {
 	copying := make(chan struct{})
 	go func() {
 		defer close(copying)
-		(&copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks, KeepMonths: keepMonths}).Run(ctx)
+		(&copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks, KeepMonths: keepMonths,
+			Deleted: queryHandler.Forget}).Run(ctx)
 	}()
 	defer func() { stop(); <-copying }() // before the databases are closed
 

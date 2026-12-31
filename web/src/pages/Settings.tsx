@@ -13,7 +13,7 @@ import { PageTitle } from '../ui/Header';
 import { CodeBlock, DataTable, FactList } from '../ui/Lists';
 import { Select } from '../ui/Select';
 
-const kinds = { write: 'Sends events', read: 'Asks questions' };
+const kinds = { write: 'Sends events', read: 'Asks questions', delete: 'Deletes people' };
 
 export interface SettingsProps { project: Project; onNewProject: () => void; onLogout: () => Promise<void> }
 
@@ -29,7 +29,7 @@ export function Settings({ project, onNewProject, onLogout }: SettingsProps) {
       <PageTitle title="Settings" detail={project.name} />
       <div className="mf-cards">
         <Card title="Keys" grow={2} basis={480}>
-          <p className="mf-label">Your app sends events with a write key, which people can find in its code. A read key can ask everything about this project, so keep it secret.</p>
+          <p className="mf-label">Your app sends events with a write key, which people can find in its code. A read key can ask everything about this project, so keep it secret. Your server can delete a person with a delete key, which is secret too.</p>
           {error ? <Notice kind="error" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>
             : !data ? <Notice kind="loading">Loading</Notice>
               : <DataTable caption="Keys of this project" head={['Name', 'What it does', 'Ends with', 'Created', 'Action']} words={[1, 2, 3]}
@@ -54,7 +54,7 @@ export function Settings({ project, onNewProject, onLogout }: SettingsProps) {
           reload();
         }}>
           <Select label="What it does" value={kind} onChange={(k) => setKind(k as Key['kind'])}
-            options={(project.is_demo ? ['read'] as const : ['write', 'read'] as const).map((k) => ({ value: k, label: kinds[k] }))} />
+            options={(project.is_demo ? ['read', 'delete'] as const : ['write', 'read', 'delete'] as const).map((k) => ({ value: k, label: kinds[k] }))} />
         </NameDialog>
       )}
       {made && (

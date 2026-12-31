@@ -132,14 +132,17 @@ func (w *Worker) wipeAtNight(ctx context.Context, last time.Time) {
 			wait(ctx, time.Minute)
 			continue
 		}
-		err := w.To.Wipe(ctx)
+		started, err := w.From.StartWiping(ctx)
 		if err == nil {
-			err = w.From.Wiped(ctx, now)
+			err = w.To.Wipe(ctx)
+		}
+		if err == nil {
+			err = w.From.Wiped(ctx, started)
 		}
 		if err == nil {
 			last = now
 		} else if ctx.Err() == nil {
-			slog.Error("removing deleted rows from ClickHouse's files failed, trying again soon", "error", err)
+			slog.Error("removing deleted rows from the files failed, trying again soon", "error", err)
 			wait(ctx, time.Minute)
 		}
 	}

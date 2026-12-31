@@ -26,7 +26,7 @@ const sentence = (s: string) => s[0].toUpperCase() + s.slice(1) + (/[.?!]$/.test
 
 export interface List<T> { results: T[] }
 export interface Project { id: number; name: string; is_demo: boolean; api_token?: string }
-export interface Key { id: number; kind: 'write' | 'read'; name: string; hint: string; created_at: string; value?: string }
+export interface Key { id: number; kind: 'write' | 'read' | 'delete'; name: string; hint: string; created_at: string; value?: string }
 export interface Property { key: string; type: 'event'; operator: 'exact' | 'is_not'; value: string }
 export interface BoardFilters { date_from: string; date_to?: string; properties: Property[] }
 export interface Insight { id: number; name: string; query: unknown }

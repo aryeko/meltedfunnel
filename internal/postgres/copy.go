@@ -161,6 +161,9 @@ func (c *CopySource) NextNew(ctx context.Context) (*Batch, time.Time, error) {
 	if b.to == b.from {
 		return nil, oldest, nil
 	}
+	if err := c.deleteLate(ctx, b.from, b.to); err != nil {
+		return nil, oldest, fmt.Errorf("delete late events of deleted people: %w", err)
+	}
 	err = c.conn.QueryRow(ctx, `UPDATE copy_state SET batch = batch + 1, copying_below = $1
 		RETURNING copy_id || ':' || batch, batch`, b.to).Scan(&b.Token, &b.number)
 	return b, oldest, err

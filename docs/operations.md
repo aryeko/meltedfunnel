@@ -44,8 +44,18 @@ limit deletes everything that is older, so check the number, and make a backup i
   that is kept.
 - IDs that a login joined are forgotten once that person has no events left.
 
-ClickHouse first only hides some of the deleted rows. The server removes them from its files after
-02:00 UTC, or when it next runs. ClickHouse logs its queries, which can contain IDs, for about a week.
+### Delete a person
+
+[The API](api.md#delete-a-person) deletes one person. Deletions take turns with copying new events, so
+charts can be further behind while one runs. For later events of the same person, Postgres keeps a
+hash of each ID and the time of the deletion. If several servers run, one that did not do the
+deletion can show earlier answers for as long as `QUERY_CACHE` says.
+
+Deleting, also of old events, first only hides some rows. The server removes them from the files
+after 02:00 UTC, or when it next runs. IDs can stay longer in Postgres's write-ahead log, until that
+is overwritten, and in ClickHouse's log of queries, for about a week.
+
+### Memory for queries
 
 One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
 `QUERY_MEMORY_MB` to change it.
