@@ -1,6 +1,7 @@
 package copier
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -159,11 +160,36 @@ func TestForgetsWipedIDs(t *testing.T) {
 	if _, err := d.db.Exec(t.Context(), `UPDATE copy_state SET wiped_at = now() - interval '2 days'`); err != nil {
 		t.Fatal(err)
 	}
+	// VACUUM can't free rows that an open transaction still sees.
+	old, err := d.db.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(t.Context(), `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(t.Context(), `SELECT FROM events LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.from.RequestDeletion(t.Context(), 1, []string{"eve"}); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	stop = d.start(t)
+	d.waitUntilHidden(t)
+	if _, err := d.from.StartWiping(short); err == nil {
+		t.Error("wiping did not wait for an older transaction")
+	}
+	stop()
+	if err := old.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	stop = d.start(t)
 	defer stop()
-	for deadline := time.Now().Add(20 * time.Second); count(t, d.db, `SELECT count(*) FROM deletions WHERE wiped_at IS NOT NULL AND distinct_ids = '{}'`) == 0; {
+	for deadline := time.Now().Add(20 * time.Second); count(t, d.db, `SELECT count(*) FROM deletions WHERE wiped_at IS NOT NULL AND distinct_ids = '{}'`) < 2; {
 		if time.Now().After(deadline) {
-			t.Fatal("the deletion was not wiped")
+			t.Fatal("the deletions were not wiped")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -171,7 +197,7 @@ func TestForgetsWipedIDs(t *testing.T) {
 		t.Errorf("%d files have hidden rows (%v)", n, err)
 	}
 	// Only hashes are left of the IDs.
-	if n := count(t, d.db, `SELECT count(*) FROM deleted_ids WHERE id_hash <> sha256('dan')`); n != 3 {
-		t.Errorf("%d hashes are left, want 3", n)
+	if n := count(t, d.db, `SELECT count(*) FROM deleted_ids WHERE id_hash <> sha256('dan')`); n != 5 {
+		t.Errorf("%d hashes are left, want 5", n)
 	}
 }
