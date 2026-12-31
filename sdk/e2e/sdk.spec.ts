@@ -168,6 +168,7 @@ test('opting out in one tab also stops the others', async ({ context, net }) => 
   const id = await there.evaluate(() => (window as any).meltedfunnel.get_distinct_id());
   await call(here, 'opt_out_capturing');
   await expect.poll(() => left(there)).toBe(0);
+  await app.waitForTimeout(500); // a request that was already on its way can't be taken back
   net.answer = 'ok';
   await app.waitForTimeout(6000); // longer than the wait after a failure
   await app.goto('about:blank'); // leaving sends what is left
@@ -178,6 +179,24 @@ test('opting out in one tab also stops the others', async ({ context, net }) => 
   expect(net.stored[0].distinct_id).not.toBe(id);
   await app.goto(APP);
   await expect.poll(net.names).toEqual(['$pageview', '$pageview']);
+});
+
+test('the choice holds on every subdomain, also when tabs start at the same moment', async ({ page, context }) => {
+  // Another tab that looks for the widest domain deletes its test cookie just before this one reads its own.
+  await context.addInitScript(() => {
+    const { get, set } = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')!;
+    Object.defineProperty(document, 'cookie', {
+      get: () => {
+        set!.call(document, 'mf_test=; path=/; max-age=0; domain=shop.test');
+        return get!.call(document);
+      },
+      set: (value) => { set!.call(document, value); },
+    });
+  });
+  await page.goto(WWW);
+  await loaded(page);
+  await call(page, 'opt_out_capturing');
+  expect((await context.cookies()).map((c) => [c.name, c.domain])).toEqual([['mf_consent', '.shop.test']]);
 });
 
 test('opting out and in again does not bring back the events of other tabs', async ({ context, net }) => {
