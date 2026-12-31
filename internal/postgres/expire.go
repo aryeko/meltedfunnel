@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/aryeko/meltedfunnel/internal/people"
 )
@@ -31,12 +32,11 @@ func (e *Event) Expired(from time.Time) bool {
 	return e.Timestamp.Before(from) || e.ReceivedAt.Before(from)
 }
 
-const expiredSQL = `(timestamp < $1 OR received_at < $1)`
-
 // Expiring returns from when on events are kept, and whether deleting older ones was started but
 // not finished. Without a deletion so far, the time is in the year 1.
 func (c *CopySource) Expiring(ctx context.Context) (from time.Time, unfinished bool, err error) {
-	err = c.conn.QueryRow(ctx, `SELECT events_from, deleting IS NOT NULL FROM copy_state`).Scan(&from, &unfinished)
+	err = c.conn.QueryRow(ctx, `SELECT events_from, deleting IS NOT NULL AND NOT EXISTS (
+		SELECT FROM deletions WHERE started_at IS NOT NULL AND hidden_at IS NULL) FROM copy_state`).Scan(&from, &unfinished)
 	return from, unfinished, err
 }
 
@@ -51,9 +51,19 @@ func (c *CopySource) StartExpiring(ctx context.Context, from time.Time, events u
 	return err
 }
 
-// DeleteExpired deletes the copied events before a time from all partitions, one after another:
-// nothing can be copied while a transaction is open that has deleted something.
+// DeleteExpired deletes the copied events before a time. A hash of a deleted ID has no use any
+// more once all events from before its deletion are too old.
 func (c *CopySource) DeleteExpired(ctx context.Context, from time.Time) error {
+	if err := c.deleteCopied(ctx, `(timestamp < $1 OR received_at < $1)`, from); err != nil {
+		return err
+	}
+	_, err := c.conn.Exec(ctx, `DELETE FROM deleted_ids WHERE deleted_at < $1`, from)
+	return err
+}
+
+// deleteCopied deletes copied events from all partitions, one after another: nothing can be
+// copied while a transaction is open that has deleted something.
+func (c *CopySource) deleteCopied(ctx context.Context, where string, args ...any) error {
 	rows, err := c.conn.Query(ctx, `SELECT relid::regclass::text FROM pg_partition_tree('events') WHERE isleaf`)
 	if err != nil {
 		return err
@@ -63,8 +73,8 @@ func (c *CopySource) DeleteExpired(ctx context.Context, from time.Time) error {
 		return err
 	}
 	for _, name := range names {
-		if _, err := c.conn.Exec(ctx, `DELETE FROM `+name+` WHERE `+expiredSQL+`
-			AND stored_xid < (SELECT copied_below FROM copy_state)`, from); err != nil {
+		if _, err := c.conn.Exec(ctx, `DELETE FROM `+name+` WHERE `+where+`
+			AND stored_xid < (SELECT copied_below FROM copy_state)`, args...); err != nil {
 			return err
 		}
 	}
@@ -73,7 +83,13 @@ func (c *CopySource) DeleteExpired(ctx context.Context, from time.Time) error {
 
 // FinishDeleting records that ClickHouse has lost the events of the unfinished deletion.
 func (c *CopySource) FinishDeleting(ctx context.Context) error {
-	_, err := c.conn.Exec(ctx, `UPDATE copy_state SET copied = copied - deleting, deleting = NULL WHERE deleting IS NOT NULL`)
+	return finishDeleting(ctx, c.conn)
+}
+
+func finishDeleting(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}) error {
+	_, err := db.Exec(ctx, `UPDATE copy_state SET copied = copied - deleting, deleting = NULL WHERE deleting IS NOT NULL`)
 	return err
 }
 
@@ -131,10 +147,4 @@ func (c *CopySource) ForgetPeople(ctx context.Context, persons []people.ID) (for
 func (c *CopySource) WipedAt(ctx context.Context) (at time.Time, err error) {
 	err = c.conn.QueryRow(ctx, `SELECT wiped_at FROM copy_state`).Scan(&at)
 	return at, err
-}
-
-// Wiped records that all rows that were hidden before a time are removed from ClickHouse's files.
-func (s *Store) Wiped(ctx context.Context, at time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE copy_state SET wiped_at = $1`, at)
-	return err
 }

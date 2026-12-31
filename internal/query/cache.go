@@ -88,6 +88,13 @@ func (c *cache) forget(key string, a *answer) {
 	}
 }
 
+// clear forgets all answers, also those that are on their way.
+func (c *cache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.answers)
+}
+
 // makeRoom drops what is too old, and the oldest answer if there are still too many.
 func (c *cache) makeRoom() {
 	oldest := ""

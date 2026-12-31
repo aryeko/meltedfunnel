@@ -15,6 +15,8 @@ const (
 	peopleAtOnce = 10_000
 	// Hidden rows are wiped at this hour, in UTC, or later if no server ran then.
 	wipeHour = 2
+	// Between two months that are rewritten, so that waiting deletions get their turn.
+	wipePause = 2 * interval
 )
 
 // expire deletes events that are older than the limit from both databases. It does nothing
@@ -133,14 +135,22 @@ func (w *Worker) wipeAtNight(ctx context.Context, last time.Time) {
 			wait(ctx, time.Minute)
 			continue
 		}
-		err := w.To.Wipe(ctx)
+		started, err := w.From.StartWiping(ctx)
 		if err == nil {
-			err = w.From.Wiped(ctx, now)
+			err = w.To.Wipe(ctx, func(rewrite func() error) error {
+				wait(ctx, wipePause)
+				w.rewriting.Lock()
+				defer w.rewriting.Unlock()
+				return rewrite()
+			})
+		}
+		if err == nil {
+			err = w.From.Wiped(ctx, started)
 		}
 		if err == nil {
 			last = now
 		} else if ctx.Err() == nil {
-			slog.Error("removing deleted rows from ClickHouse's files failed, trying again soon", "error", err)
+			slog.Error("removing deleted rows from the files failed, trying again soon", "error", err)
 			wait(ctx, time.Minute)
 		}
 	}

@@ -31,8 +31,11 @@ type Worker struct {
 	KeepWeeks int // how many weeks Postgres keeps, counting the current one, or 0 for all
 	// How many months both databases keep, without the current one, or 0 for all.
 	KeepMonths int
+	Deleted    func() // called after people were deleted, or nil
 
 	nextDrop time.Time
+	// Held while files are rewritten: a DELETE would wait for that, and the next batch with it.
+	rewriting sync.Mutex
 }
 
 // Run copies until ctx ends. After any error it starts again where it was.
@@ -74,6 +77,9 @@ func (w *Worker) work(ctx context.Context) error {
 		return err
 	}
 	if err := w.finishExpiring(ctx, source); err != nil {
+		return err
+	}
+	if err := w.finishStarted(ctx, source); err != nil {
 		return err
 	}
 	wiped, err := source.WipedAt(ctx)
@@ -152,6 +158,13 @@ func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bo
 	}
 	if source.Upgrading() {
 		return more, w.finishUpgrade(ctx, source)
+	}
+	if !w.rewriting.TryLock() {
+		return more, nil
+	}
+	defer w.rewriting.Unlock()
+	if deleted, err := w.deletePeople(ctx, source); err != nil || deleted {
+		return true, err
 	}
 	if time.Now().Before(w.nextDrop) {
 		return more, nil

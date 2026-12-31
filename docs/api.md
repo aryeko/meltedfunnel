@@ -180,6 +180,33 @@ curl 'http://localhost:8000/api/projects/1/persons/?distinct_id=anon-7' \
 An ID that already belongs to a known user is not merged into another one, so two people
 who share a computer stay two people.
 
+## Delete a person
+
+```bash
+curl http://localhost:8000/api/projects/1/persons/bulk_delete/ \
+  -H 'Authorization: Bearer mf_delete_...' \
+  -d '{"distinct_ids": ["user_123"], "delete_events": true}'
+```
+
+This deletes everyone who has one of these IDs, at most 1,000 in one request, with all their other
+IDs and all events. It cannot be undone. The key is of the kind `delete`, which can do nothing else,
+so your server can offer "delete my account". An admin's session works too.
+
+The answer is `202`, because the work starts about a second later. `GET` on
+`/api/projects/1/persons/deletion_status/` lists the latest 100 requests:
+
+| `status` | What it means |
+|---|---|
+| `pending` | The request waits. During an upgrade, or while files are rewritten at night, that can take a while |
+| `hidden` | No query finds these people any more. `distinct_ids` and `events` say how many went |
+| `wiped` | The events have left ClickHouse's files and Postgres, which has freed their space. This happens after 02:00 UTC. [What stays for longer](operations.md#delete-a-person) |
+
+- `delete_events` must be `true`, because nothing else is stored about a person.
+- An event from before the deletion that arrives later is deleted too. New events with the same ID
+  start a new person, so stop sending them if that is not what the person wants.
+- Other people's events stay, even if a property mentions the ID. So do backups and copies that you
+  made before.
+
 ## Projects, keys and boards
 
 These need the admin's session instead of a key:
@@ -192,7 +219,7 @@ curl -b cookies http://localhost:8000/api/projects/ -d '{"name": "My app"}'
 | Path under `/api/projects/` | What it has |
 |---|---|
 | | All projects. A new one comes with a write key |
-| `1/keys/` | Keys that send events (`"kind": "write"`) or ask questions (`"read"`). `DELETE` ends one at once |
+| `1/keys/` | Keys that send events (`"kind": "write"`) ask questions (`"read"`) or delete people (`"delete"`). `DELETE` ends one at once |
 | `1/dashboards/` | Boards: `filters` holds the dates and property filters of all their charts |
 | `1/insights/` | Charts: a `query` as above without its `dateRange`, because the dates are the board's |
 

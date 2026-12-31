@@ -64,11 +64,10 @@ func (s *Store) Close() { s.conn.Close() }
 
 // CreateTables creates the tables that are missing.
 func (s *Store) CreateTables(ctx context.Context) error {
-	if err := s.conn.Exec(ctx, schema); err != nil {
-		return err
-	}
-	if err := s.conn.Exec(ctx, linksSchema); err != nil {
-		return err
+	for _, sql := range []string{schema, linksSchema, deletingSchema} {
+		if err := s.conn.Exec(ctx, sql); err != nil {
+			return err
+		}
 	}
 	return s.createActivity(ctx)
 }

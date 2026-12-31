@@ -18,6 +18,8 @@ type KeyKind string
 const (
 	WriteKey KeyKind = "write" // sends events
 	ReadKey  KeyKind = "read"  // runs queries
+	// Deletes people, and can't read anything about them.
+	DeleteKey KeyKind = "delete"
 )
 
 // Key describes a key. Its value is not stored, only its SHA-256.
@@ -52,7 +54,7 @@ func (s *Store) ActiveKeys(ctx context.Context) (ActiveKeys, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys := ActiveKeys{WriteKey: {}, ReadKey: {}}
+	keys := ActiveKeys{WriteKey: {}, ReadKey: {}, DeleteKey: {}}
 	var kind KeyKind
 	var hash []byte
 	var id int64
