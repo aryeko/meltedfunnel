@@ -74,8 +74,16 @@ export function datesOf(c: Chart, r: Range): Range {
 /** The query with dates, ready to run. A chart over time also asks for the same time before. */
 export function toRun(c: Chart, range: Range): Record<string, unknown> {
   const r = datesOf(c, range);
-  const from = c.type === 'trend' || c.type === 'users' ? addDays(r.from, -lengthOf(r)) : r.from;
-  return { ...toQuery(c), dateRange: { date_from: from, date_to: r.to } };
+  return { ...toQuery(c), dateRange: { date_from: comparedFrom(c, r), date_to: r.to } };
+}
+
+const comparedFrom = (c: Chart, r: Range) => (c.type === 'trend' || c.type === 'users' ? addDays(r.from, -lengthOf(r)) : r.from);
+
+/** Whether charts miss events from before the first day that is kept: in their own dates, or only in the time before. */
+export function missing(first: string, charts: Chart[], range: Range): 'dates' | 'before' | undefined {
+  const asked = charts.map((c) => ({ c, r: datesOf(c, range) }));
+  if (asked.some(({ r }) => r.from < first)) return 'dates';
+  return asked.some(({ c, r }) => comparedFrom(c, r) < first) ? 'before' : undefined;
 }
 
 export interface Point { day: string; value: number; before: number }

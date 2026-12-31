@@ -15,7 +15,7 @@ import { CodeBlock, DataTable, FactList } from '../ui/Lists';
 import { Select } from '../ui/Select';
 
 const kinds = { write: 'Sends events', read: 'Asks questions', delete: 'Deletes people' };
-const states = { pending: 'Waiting', hidden: 'Gone from charts', wiped: 'Gone from the disk' };
+const states = { pending: 'Waiting', hidden: 'Gone from charts', wiped: 'Wiped' };
 
 export interface SettingsProps { project: Project; onNewProject: () => void; onLogout: () => Promise<void> }
 

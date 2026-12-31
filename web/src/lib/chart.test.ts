@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Property } from './api';
-import { asCurl, comeBack, fromQuery, read, toQuery, toRun } from './chart';
+import { asCurl, comeBack, fromQuery, missing, read, toQuery, toRun } from './chart';
 import type { Chart } from './chart';
 import type { Range } from './dates';
 
@@ -55,4 +55,15 @@ test('a quote in a filter does not end the command', () => {
   const command = asCurl('http://localhost:8000', 1, query);
   expect(command).toContain(`it'\\''s`);
   expect(command).toContain('"Authorization: Bearer $READ_KEY"');
+});
+
+test('charts know which of their dates are deleted', () => {
+  const week = { from: '2026-12-08', to: '2026-12-14', weekly: false };
+  const users: Chart = { type: 'users', filters: [] };
+  const trend: Chart = { type: 'trend', event: 'a', filters: [] };
+  const funnel: Chart = { type: 'funnel', steps: ['a', 'b'], window: { size: 7, unit: 'day' }, filters: [] };
+  expect(missing('2026-12-01', [trend, funnel], week)).toBeUndefined();
+  expect(missing('2026-12-01', [trend, users], week)).toBe('before'); // whole weeks from December 7, and two before
+  expect(missing('2026-12-08', [funnel], week)).toBeUndefined();
+  expect(missing('2026-12-08', [funnel, users], week)).toBe('dates');
 });

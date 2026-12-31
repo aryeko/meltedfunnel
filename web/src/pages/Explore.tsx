@@ -109,7 +109,7 @@ function Question({ project, events, of }: { project: Project; events: string[];
           <Select add free label="Add a step" hideLabel placeholder="Step" options={listOf(events)} onChange={(e) => set({ chart: { ...chart, steps: [...chart.steps, e] } })} />
         )}
       </div>
-      <KeptFrom first={project.events_from} range={range} />
+      <KeptFrom first={project.events_from} charts={[chart]} range={range} />
       <ChartStage {...loaded} step={step} />
       {loaded.data && !loaded.error && <Numbers {...loaded.data} />}
       {saving && <Save project={project.id} chart={chart} onClose={() => setSaving(false)} />}

@@ -99,7 +99,7 @@ export function PersonPage({ project, id }: { project: Project; id: string }) {
     return (
       <>
         <PageTitle title="This person is being deleted"><Find project={project.id} /></PageTitle>
-        <Card><Notice kind="empty" action={<Button onClick={() => go(`/p/${project.id}/settings`)}>See all deletions</Button>}>They leave the charts within seconds, and the disk the next night.</Notice></Card>
+        <Card><Notice kind="empty" action={<Button onClick={() => go(`/p/${project.id}/settings`)}>See all deletions</Button>}>They leave the charts within seconds, and are wiped the next night.</Notice></Card>
       </>
     );
   }
