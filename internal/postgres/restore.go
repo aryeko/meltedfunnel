@@ -80,7 +80,7 @@ func (c *CopySource) CopyAgain(ctx context.Context, r RestoredEvents) (lost uint
 			return errors.New("the backup is not from this Postgres")
 		}
 		if !ready {
-			return errors.New("Postgres still has events from before an upgrade that were not copied")
+			return errors.New("events from before an upgrade were not all copied, so the backup is of no use yet")
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM events
 			WHERE stored_xid >= $1 AND stored_xid < $2 AND stored_xid > '0' AND NOT EXISTS (
