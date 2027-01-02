@@ -30,7 +30,8 @@ type DeletedID struct {
 type DeletedPeople map[DeletedID]time.Time
 
 // SaveDeleted adds deleted IDs to the list beside the backups. It never removes one: Postgres
-// forgets them when they have no use there, but there can be an older backup somewhere else.
+// forgets them when they have no use there, but there can be an older backup somewhere else. It
+// also writes a list without people, so that a restore can tell that the list is not lost.
 func (f *Folder) SaveDeleted(people DeletedPeople, now time.Time) error {
 	f.deleted.Lock()
 	defer f.deleted.Unlock()
@@ -42,9 +43,6 @@ func (f *Folder) SaveDeleted(people DeletedPeople, now time.Time) error {
 		if at.After(all[id]) {
 			all[id] = at
 		}
-	}
-	if len(all) == 0 {
-		return nil
 	}
 	ids := slices.SortedFunc(maps.Keys(all), func(a, b DeletedID) int {
 		if c := all[a].Compare(all[b]); c != 0 {
@@ -60,8 +58,8 @@ func (f *Folder) SaveDeleted(people DeletedPeople, now time.Time) error {
 	return writeFile(filepath.Join(f.Path, deletedFile), text.Bytes())
 }
 
-// Deleted returns the list beside the backups, and when it was last known to be complete. Without
-// the file, both are empty.
+// Deleted returns the list beside the backups, and when it was last known to be complete, which is
+// the zero time without the file.
 func (f *Folder) Deleted() (people DeletedPeople, current time.Time, err error) {
 	people = DeletedPeople{}
 	data, err := os.ReadFile(filepath.Join(f.Path, deletedFile))

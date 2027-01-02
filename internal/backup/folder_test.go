@@ -86,8 +86,8 @@ func TestDeletedPeople(t *testing.T) {
 		}
 	}
 	save(nil, monday)
-	if _, err := os.Stat(filepath.Join(f.Path, deletedFile)); !os.IsNotExist(err) {
-		t.Errorf("there is a list without deletions (%v)", err)
+	if people, current, err := f.Deleted(); err != nil || len(people) != 0 || !current.Equal(monday) {
+		t.Errorf("without deletions, read %v, current at %s (%v)", people, current, err)
 	}
 	save(DeletedPeople{ann: monday}, monday)
 	later := monday.Add(1500 * time.Microsecond)

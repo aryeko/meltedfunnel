@@ -268,7 +268,7 @@ func TestStopsDuringBackup(t *testing.T) {
 	d.backUp(t)
 	all := d.finished(t)
 	entries, err := os.ReadDir(d.worker.Backups.Path)
-	if err != nil || len(entries) != len(all) {
+	if err != nil || len(entries) != len(all)+1 { // and the list of deleted people
 		t.Errorf("the folder has %v, but the backups are %+v (%v)", entries, all, err)
 	}
 	for _, b := range all {

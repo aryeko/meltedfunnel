@@ -53,7 +53,8 @@ func (s *Store) Unfreeze(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.conn.Exec(ctx, "DROP DATABASE IF EXISTS "+frozen+" SYNC")
+	// By default, ClickHouse refuses to drop tables above 50 GB.
+	return s.conn.Exec(ctx, "DROP DATABASE IF EXISTS "+frozen+" SYNC SETTINGS max_table_size_to_drop = 0")
 }
 
 func (s *Store) frozenName(ctx context.Context) (name string, err error) {
