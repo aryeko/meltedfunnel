@@ -1,12 +1,17 @@
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { axisTop, biggestDrop, percent } from '../format';
 import { change, finished, nameWeek, newestFullWeek, periodBefore } from './headline';
 import { guessSignup, humanize, showValue } from './words';
 
+afterEach(() => { vi.useRealTimers(); });
+
 test('weeks by name', () => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-30') });
   expect(nameWeek('2026-12-28', '2026-12-30')).toBe('this week so far');
   expect(nameWeek('2026-12-21', '2026-12-30')).toBe('last week');
   expect(nameWeek('2026-12-14', '2026-12-30')).toBe('in the week of Dec 14');
+  vi.setSystemTime(Date.parse('2027-01-02'));
+  expect(nameWeek('2026-12-14', '2027-01-02')).toBe('in the week of Dec 14, 2026');
 });
 
 test('a week in progress is not the newest full one', () => {
