@@ -10,7 +10,6 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
 	"github.com/aryeko/meltedfunnel/internal/backup"
-	"github.com/aryeko/meltedfunnel/internal/people"
 )
 
 const (
@@ -77,17 +76,6 @@ func (s *Store) months(ctx context.Context, table string) ([]backup.MonthEvents,
 		return m, rows.Scan(&m.ProjectID, &m.Month, &m.Events)
 	}, `SELECT project_id, _partition_id AS month, count() FROM `+table+`
 		GROUP BY project_id, month ORDER BY project_id, month`)
-}
-
-// FrozenLogins returns the uuids of the logins in the clones that were received from a time on.
-func (s *Store) FrozenLogins(ctx context.Context, from time.Time) ([]string, error) {
-	frozen, err := s.frozenName(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return collect(ctx, s.conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
-		`SELECT toString(uuid) FROM `+frozen+`.events_v2
-		WHERE event IN ($1, $2) AND received_at >= fromUnixTimestamp64Micro($3, 'UTC')`, people.Identify, people.Alias, from.UnixMicro())
 }
 
 // BackUpFrozen writes the clones to a file in the folder for backups, and returns its size.

@@ -166,9 +166,6 @@ func (w *Worker) makeBackup(ctx context.Context, nightly bool) (name string, err
 	if about.Months, err = w.To.FrozenMonths(ctx); err != nil {
 		return "", err
 	}
-	if about.Logins, err = w.To.FrozenLogins(ctx, about.LoginsFrom); err != nil {
-		return "", err
-	}
 	var events uint64
 	for _, m := range about.Months {
 		events += m.Events
