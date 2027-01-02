@@ -155,7 +155,7 @@ func (w *Worker) makeBackup(ctx context.Context, nightly bool) (name string, err
 	if err != nil {
 		return "", fmt.Errorf("freeze the databases: %w", err)
 	}
-	about := backup.About{Nightly: nightly, MadeAt: snapshot.At, Events: snapshot.Copied}
+	about := backup.About{Nightly: nightly, MadeAt: snapshot.At, Events: snapshot.Copied, LoginsFrom: snapshot.WaitingFrom}
 	err = snapshot.Write(ctx, func(table string) (io.WriteCloser, error) {
 		return createSynced(draft.Path(filepath.Join(backup.PostgresDir, table+".csv")))
 	})
@@ -164,6 +164,9 @@ func (w *Worker) makeBackup(ctx context.Context, nightly bool) (name string, err
 		return "", err
 	}
 	if about.Months, err = w.To.FrozenMonths(ctx); err != nil {
+		return "", err
+	}
+	if about.Logins, err = w.To.FrozenLogins(ctx, about.LoginsFrom); err != nil {
 		return "", err
 	}
 	var events uint64

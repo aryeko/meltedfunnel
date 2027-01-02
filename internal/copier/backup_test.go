@@ -160,6 +160,9 @@ func TestBacksUpWhileEventsArrive(t *testing.T) {
 		if got != want {
 			t.Errorf("%s has the events %s, but Postgres says %s", name, got, want)
 		}
+		if got := d.restored(t, db, name, "events_v2", "countIf(event = '$identify')"); got != strconv.Itoa(len(about.Logins)) {
+			t.Errorf("%s names %d logins, but has %s, all from the last minute", name, len(about.Logins), got)
+		}
 		// A batch's logins are applied in the same transaction that counts it.
 		columns, links := d.table(t, name, "person_links")
 		id, n := slices.Index(columns, "distinct_id"), 0

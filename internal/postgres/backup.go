@@ -23,6 +23,8 @@ var backupTables = []string{
 type Snapshot struct {
 	Copied uint64 // how many events ClickHouse had then
 	At     time.Time
+	// Before the first event that ClickHouse did not have was received.
+	WaitingFrom time.Time
 
 	tx pgx.Tx
 }
@@ -42,6 +44,12 @@ func (c *CopySource) Snapshot(ctx context.Context) (_ *Snapshot, err error) {
 		FROM copy_state`).Scan(&s.At, &s.Copied, &quiet)
 	if err == nil && !quiet {
 		err = errors.New("the two databases are not in step")
+	}
+	if err == nil {
+		// An open transaction can hold an event that arrived a bit earlier.
+		err = tx.QueryRow(ctx, `SELECT coalesce((SELECT received_at FROM events
+				WHERE stored_xid >= (SELECT copied_below FROM copy_state) AND stored_xid > '0'
+				ORDER BY stored_xid LIMIT 1), now()) - interval '1 minute'`).Scan(&s.WaitingFrom)
 	}
 	if err != nil {
 		s.Close(ctx)
