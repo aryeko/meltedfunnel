@@ -42,10 +42,8 @@ type About struct {
 	Events  uint64        `json:"events"`
 	Months  []MonthEvents `json:"months"`
 
-	// Someone who restores only Postgres applies the later logins in ClickHouse again. These are
-	// the ones received from a time on that were applied already. All later ones were not.
+	// Every login that the backup's Postgres doesn't know was received after this.
 	LoginsFrom time.Time `json:"logins_from"`
-	Logins     []string  `json:"logins"` // uuids
 }
 
 // MonthEvents is how many events of a project are in one partition of ClickHouse.
