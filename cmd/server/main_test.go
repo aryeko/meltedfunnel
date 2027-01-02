@@ -18,6 +18,7 @@ func TestRefusesWrongSettings(t *testing.T) {
 		{"KEEP_MONTHS", "1"},
 		{"QUERY_MEMORY_MB", "1.5"},
 		{"QUERY_CACHE", "-1m"},
+		{"BACKUPS", "-1"},
 	} {
 		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://127.0.0.1:1/none?connect_timeout=1") // nothing answers there

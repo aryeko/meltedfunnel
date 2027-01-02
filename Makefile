@@ -56,7 +56,8 @@ verify: ## Check the server's answers for the loaded data. Needs KEEP_WEEKS=0, a
 
 test: ## Run the tests, each in its own temporary database. ARGS goes to go test
 	docker compose up -d --wait postgres clickhouse
-	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(CLICKHOUSE_URL) go test -count=1 -race $(ARGS) ./...
+	docker compose exec -T clickhouse install -d -m 777 /backups/test
+	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(CLICKHOUSE_URL) TEST_BACKUP_DIR=$(or $(BACKUP_DIR),$(CURDIR)/backups)/test go test -count=1 -race $(ARGS) ./...
 
 COVER_MIN = 80
 cover: ## Run the tests, and fail if they run less than COVER_MIN % of the server's code

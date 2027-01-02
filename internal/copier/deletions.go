@@ -40,6 +40,8 @@ func (w *Worker) finishStarted(ctx context.Context, source *postgres.CopySource)
 }
 
 func (w *Worker) finishDeletion(ctx context.Context, source *postgres.CopySource, d *postgres.DueDeletion) error {
+	// First, so that nobody is told that a person is gone whom a restore would bring back.
+	w.saveDeleted(ctx)
 	if err := source.DeleteLinks(ctx, d); err != nil {
 		return fmt.Errorf("delete links from Postgres: %w", err)
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/access"
+	"github.com/aryeko/meltedfunnel/internal/backup"
 	"github.com/aryeko/meltedfunnel/internal/capture"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/copier"
@@ -29,8 +30,19 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
-		slog.Error("server stopped", "error", err)
+	if len(os.Args) == 1 {
+		if err := run(); err != nil {
+			slog.Error("server stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	err := errors.New("usage: server, or server backup to ask the running server for a backup")
+	if args := os.Args[1:]; len(args) == 1 && args[0] == "backup" {
+		err = askForBackup(context.Background(), env("METRICS_ADDR", ":9464"))
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
@@ -79,6 +91,19 @@ func run() error {
 	if err != nil || keepAnswers < 0 {
 		return errors.New("QUERY_CACHE must be a duration such as 1m, or 0s to keep no answers")
 	}
+	keepBackups, err := strconv.Atoi(env("BACKUPS", "0"))
+	if err != nil || keepBackups < 0 {
+		return errors.New("BACKUPS must be how many nightly backups to keep, or 0 to make none")
+	}
+	var backups *backup.Folder
+	if path := os.Getenv("BACKUP_DIR"); path != "" {
+		backups = &backup.Folder{Path: path}
+	} else if keepBackups > 0 {
+		return errors.New("BACKUPS needs BACKUP_DIR, a folder that ClickHouse has as its disk backups")
+	}
+	if keepBackups == 0 {
+		slog.Warn("no backups are made at night; BACKUPS=7 makes them and keeps the last seven")
+	}
 	m := metrics.New()
 	store, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"), int32(poolSize), m)
 	if err != nil {
@@ -120,11 +145,12 @@ func run() error {
 	captureHandler.KeepMonths = keepMonths
 	queryHandler := query.NewHandler(who, store, columns, maxQueries, keepAnswers)
 
+	worker := &copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks, KeepMonths: keepMonths,
+		Deleted: queryHandler.Forget, Backups: backups, KeepBackups: keepBackups}
 	copying := make(chan struct{})
 	go func() {
 		defer close(copying)
-		(&copier.Worker{From: store, To: columns, Metrics: m, KeepWeeks: keepWeeks, KeepMonths: keepMonths,
-			Deleted: queryHandler.Forget}).Run(ctx)
+		worker.Run(ctx)
 	}()
 	defer func() { stop(); <-copying }() // before the databases are closed
 
@@ -151,6 +177,7 @@ func run() error {
 	// Metrics and profiles have their own port, so the API can be exposed alone.
 	internal := http.NewServeMux()
 	internal.Handle("GET /metrics", m.Handler())
+	internal.Handle("POST "+backupPath, http.NewCrossOriginProtection().Handler(backUp(worker.BackUp)))
 	internal.HandleFunc("GET /debug/pprof/", pprof.Index)
 	internal.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 	internal.HandleFunc("GET /debug/pprof/trace", pprof.Trace)

@@ -202,6 +202,7 @@ func TestForgetsWipedIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.insertPeople(t)
+	d.waitUntilReady(t) // or the deletion can come before the logins that name Dan's other IDs
 	if _, err := d.from.RequestDeletion(t.Context(), 1, []string{"dan"}); err != nil {
 		t.Fatal(err)
 	}

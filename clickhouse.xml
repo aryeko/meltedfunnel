@@ -22,6 +22,14 @@
     <text_log remove="1"/>
     <trace_log remove="1"/>
 
+    <!-- The server asks ClickHouse to write its part of a backup to this folder. -->
+    <storage_configuration>
+        <disks>
+            <backups><type>local</type><path>/backups/</path></backups>
+        </disks>
+    </storage_configuration>
+    <backups><allowed_disk>backups</allowed_disk></backups>
+
     <prometheus>
         <port>9363</port>
         <endpoint>/metrics</endpoint>

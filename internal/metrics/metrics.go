@@ -61,6 +61,7 @@ type Metrics struct {
 	// oldestUncopied is when the oldest event that waits to be copied was received, in
 	// microseconds since 1970, or 0 if none waits.
 	oldestUncopied atomic.Int64
+	lastBackup     prometheus.Gauge
 }
 
 // New creates and registers the collectors.
@@ -90,6 +91,8 @@ func New() *Metrics {
 			Help: "From receiving an event to having it in ClickHouse, where queries see it."}),
 		logins: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mf_logins_total", Help: "Logins that name a second ID, by what they did."}, []string{"result"}),
+		lastBackup: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "mf_last_backup_timestamp_seconds", Help: "When the newest backup was made, or 0 without one."}),
 	}
 	// Read at every scrape, so it also rises while copying is stuck.
 	m.registry.MustRegister(m.copied, m.copyBatches, m.copyDelay, m.logins, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
@@ -101,7 +104,7 @@ func New() *Metrics {
 			}
 			return time.Since(time.UnixMicro(oldest)).Seconds()
 		}))
-	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.batches, m.repeats, m.queries,
+	m.registry.MustRegister(m.requests, m.inFlight, m.stages, m.events, m.batches, m.repeats, m.queries, m.lastBackup,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -158,6 +161,9 @@ func (m *Metrics) ObserveCopy(start, visible time.Time, events int, received []t
 
 // CountLogins adds logins that had one result.
 func (m *Metrics) CountLogins(result string, n int) { m.logins.WithLabelValues(result).Add(float64(n)) }
+
+// SetLastBackup records when the newest backup was made.
+func (m *Metrics) SetLastBackup(at time.Time) { m.lastBackup.Set(float64(at.UnixMilli()) / 1000) }
 
 // WatchQueue reports how many events wait for a writer, read at every scrape.
 func (m *Metrics) WatchQueue(length func() int) {

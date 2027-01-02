@@ -46,6 +46,7 @@ services:
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       - ./clickhouse.xml:/etc/clickhouse-server/config.d/meltedfunnel.xml:ro
+      - ${BACKUP_DIR:-./backups}:/backups
     healthcheck:
       # By its own address: only the first start's temporary server answers on localhost alone.
       test: ["CMD-SHELL", "wget -qO- http://$$(hostname -i):8123/ping"]
@@ -58,6 +59,9 @@ services:
 
   server:
     build: { context: ., target: server }
+    user: "101:101" # as ClickHouse, which writes to the same folder for backups
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
     environment:
       # DB_PARAMS sets Postgres settings for the server's sessions, for diagnosis only.
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel${DB_PARAMS:+?$DB_PARAMS}
@@ -67,6 +71,9 @@ services:
       # How many months are kept at all, besides the current one. Older events are deleted for
       # good. 0 keeps everything.
       KEEP_MONTHS: ${KEEP_MONTHS:-0}
+      # How many nightly backups are kept, in BACKUP_DIR on this machine. 0 makes none.
+      BACKUPS: ${BACKUPS:-0}
+      BACKUP_DIR: /backups
       POOL_SIZE: ${POOL_SIZE:-16}
       # How many batches are written at once, the most events in one, and how long its
       # first event may wait for others.
