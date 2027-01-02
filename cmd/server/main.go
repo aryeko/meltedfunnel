@@ -37,14 +37,30 @@ func main() {
 		}
 		return
 	}
-	err := errors.New("usage: server, or server backup to ask the running server for a backup")
-	if args := os.Args[1:]; len(args) == 1 && args[0] == "backup" {
-		err = askForBackup(context.Background(), env("METRICS_ADDR", ":9464"))
-	}
-	if err != nil {
+	if err := command(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+const usage = `usage:
+  server                 runs the server
+  server backup          asks the running server for a backup
+  server restore         lists the backups
+  server restore <name>  fills empty databases from a backup, while no server runs`
+
+func command(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	switch {
+	case len(args) == 1 && args[0] == "backup":
+		return askForBackup(ctx, env("METRICS_ADDR", ":9464"))
+	case len(args) == 1 && args[0] == "restore":
+		return listBackups(os.Stdout)
+	case len(args) == 2 && args[0] == "restore":
+		return restoreBackup(ctx, os.Stdout, args[1])
+	}
+	return errors.New(usage)
 }
 
 func run() error {

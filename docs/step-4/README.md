@@ -210,7 +210,9 @@ It tries again every five seconds.
 | `ClickHouse has … events, but … were copied to it` | The two databases do not belong together, for example because one was deleted or restored from an older backup |
 | `was this database restored?` | Postgres was restored into a new database, where transaction numbers start over |
 
-**After restoring both databases from backups of the same moment**, taken while the server was
+To bring back a database, use a backup that the server made: see [Restore](../operations.md#restore).
+
+**After restoring both databases by other means**, from copies of the same moment taken while the server was
 stopped, tell Postgres which events are copied. Run this before the server starts:
 
 ```sql

@@ -69,9 +69,13 @@ func (s *Store) FrozenMonths(ctx context.Context) ([]backup.MonthEvents, error) 
 	if err != nil {
 		return nil, err
 	}
+	return s.months(ctx, frozen+".events_v2")
+}
+
+func (s *Store) months(ctx context.Context, table string) ([]backup.MonthEvents, error) {
 	return collect(ctx, s.conn, func(rows driver.Rows) (m backup.MonthEvents, err error) {
 		return m, rows.Scan(&m.ProjectID, &m.Month, &m.Events)
-	}, `SELECT project_id, _partition_id AS month, count() FROM `+frozen+`.events_v2
+	}, `SELECT project_id, _partition_id AS month, count() FROM `+table+`
 		GROUP BY project_id, month ORDER BY project_id, month`)
 }
 
@@ -98,12 +102,17 @@ func (s *Store) BackUpFrozen(ctx context.Context, path string) (bytes uint64, er
 	}
 	// The files are compressed already, so the archive only stores them. One file is easier to
 	// copy than thousands, and the server can delete it, although ClickHouse wrote it.
+	return s.inBackground(ctx, fmt.Sprintf("BACKUP %s TO Disk('%s', '%s') SETTINGS compression_method = 'store' ASYNC",
+		strings.Join(tables, ", "), backupDisk, path))
+}
+
+// inBackground runs a BACKUP or RESTORE that has ASYNC, and returns the size of the backup. It
+// waits like waitForMutations, for the same reason.
+func (s *Store) inBackground(ctx context.Context, sql string) (bytes uint64, err error) {
 	var id, query, status string
-	if err := s.conn.QueryRow(ctx, fmt.Sprintf("BACKUP %s TO Disk('%s', '%s') SETTINGS compression_method = 'store' ASYNC",
-		strings.Join(tables, ", "), backupDisk, path)).Scan(&id, &status); err != nil {
+	if err := s.conn.QueryRow(ctx, sql).Scan(&id, &status); err != nil {
 		return 0, err
 	}
-	// Wait like waitForMutations, for the same reason.
 	for {
 		var problem string
 		if err := s.conn.QueryRow(ctx, `SELECT query_id, toString(status), error, total_size FROM system.backups WHERE id = $1`, id).
@@ -111,9 +120,9 @@ func (s *Store) BackUpFrozen(ctx context.Context, path string) (bytes uint64, er
 			return 0, err
 		}
 		switch status {
-		case "BACKUP_CREATED":
+		case "BACKUP_CREATED", "RESTORED":
 			return bytes, nil
-		case "CREATING_BACKUP":
+		case "CREATING_BACKUP", "RESTORING":
 		default:
 			return 0, errors.Join(errors.New(strings.ToLower(status)), errors.New(problem))
 		}

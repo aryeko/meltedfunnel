@@ -36,6 +36,7 @@ type Store struct {
 	QueryMemory int64
 
 	conn      driver.Conn
+	options   *clickhouse.Options
 	metrics   *metrics.Metrics
 	converted atomic.Bool // whether no events are left in the old table
 	// Whether the table activity covers all events.
@@ -56,7 +57,7 @@ func Open(url string, poolSize int, m *metrics.Metrics) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open ClickHouse: %w", err)
 	}
-	return &Store{conn: conn, metrics: m}, nil
+	return &Store{conn: conn, options: options, metrics: m}, nil
 }
 
 // Close closes the pool.
