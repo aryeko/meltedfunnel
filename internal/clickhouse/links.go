@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
@@ -52,10 +53,29 @@ func (s *Store) InsertLinks(ctx context.Context, read func(func(l people.Link, v
 	return batch.Send()
 }
 
+// Links returns all links.
+func (s *Store) Links(ctx context.Context) ([]people.Link, error) {
+	return collect(ctx, s.conn, func(rows driver.Rows) (l people.Link, err error) {
+		var project uint64
+		err = rows.Scan(&project, &l.DistinctID, &l.Person)
+		l.ProjectID = int64(project)
+		return l, err
+	}, "SELECT project_id, distinct_id, person_id FROM person_links FINAL")
+}
+
 // Logins returns the logins of all events, in time order.
 func (s *Store) Logins(ctx context.Context) ([]people.Login, error) {
+	return s.logins(ctx, "ORDER BY timestamp, toString(uuid)")
+}
+
+// LoginsSince returns the logins that were received from a time on, in the order they came.
+func (s *Store) LoginsSince(ctx context.Context, from time.Time) ([]people.Login, error) {
+	return s.logins(ctx, "AND received_at >= fromUnixTimestamp64Micro($3, 'UTC') ORDER BY received_at, timestamp, toString(uuid)", from.UnixMicro())
+}
+
+func (s *Store) logins(ctx context.Context, which string, args ...any) ([]people.Login, error) {
 	rows, err := s.conn.Query(ctx, `SELECT project_id, event, distinct_id, properties FROM events_v2
-		WHERE event IN ($1, $2) ORDER BY timestamp, toString(uuid)`, people.Identify, people.Alias)
+		WHERE event IN ($1, $2) `+which, append([]any{people.Identify, people.Alias}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -73,13 +93,13 @@ func (s *Store) Logins(ctx context.Context) ([]people.Login, error) {
 	return logins, rows.Err()
 }
 
-func scanLogin(rows driver.Rows) (people.Login, bool, error) {
+func scanLogin(rows driver.Rows) (l people.Login, ok bool, err error) {
 	var project uint64
 	var event, distinctID string
 	var properties map[string]string
 	if err := rows.Scan(&project, &event, &distinctID, &properties); err != nil {
-		return people.Login{}, false, err
+		return l, false, err
 	}
-	l, ok := people.ParseLogin(int64(project), event, distinctID, joinProperties(properties))
+	l, ok = people.ParseLogin(int64(project), event, distinctID, joinProperties(properties))
 	return l, ok, nil
 }

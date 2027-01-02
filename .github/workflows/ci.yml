@@ -55,6 +55,12 @@ jobs:
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: web
       - run: make e2e
-      - run: docker compose exec -T server /server backup # as in a real install, with its users and folders
+      - name: Back up, lose both databases, restore
+        run: |
+          docker compose exec -T server /server backup | tee made
+          docker compose down --volumes
+          docker compose run --rm server restore "$(awk '/^Made/ { print $NF }' made)"
+          docker compose up -d
+          curl --fail --silent --show-error --output /dev/null --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8000/
       - if: failure()
         run: docker compose logs

@@ -10,6 +10,7 @@ package backup
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -169,6 +170,27 @@ func (f *Folder) List() ([]Backup, error) {
 		all = append(all, b)
 	}
 	return all, nil
+}
+
+// Open returns a finished backup by its name.
+func (f *Folder) Open(name string) (Backup, error) {
+	all, err := f.List()
+	if err != nil {
+		return Backup{}, err
+	}
+	i := slices.IndexFunc(all, func(b Backup) bool { return b.Name == name })
+	if i < 0 {
+		return Backup{}, fmt.Errorf("there is no backup %q", name)
+	}
+	if all[i].Format > Format {
+		return Backup{}, fmt.Errorf("the backup %s is from a newer version of the server", name)
+	}
+	return all[i], nil
+}
+
+// Table opens a table of Postgres in a finished backup.
+func (f *Folder) Table(name, table string) (*os.File, error) {
+	return os.Open(filepath.Join(f.Path, name, PostgresDir, table+".csv"))
 }
 
 // Prune deletes all nightly backups except the newest ones. Backups that someone asked for stay.

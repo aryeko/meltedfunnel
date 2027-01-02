@@ -59,7 +59,38 @@ backups/
 - Nightly backups are made after 02:00 UTC, once deleted people have left ClickHouse's files. So a
   deleted person is in none of them any more after as many nights as you keep.
 
-The command that restores a backup is not there yet. It comes before version 1.0.
+### Restore
+
+If you lost a volume or its data, stop the server, fill what is empty from a backup, and start again:
+
+```bash
+docker compose stop server
+docker compose run --rm server restore                       # lists the backups
+docker compose run --rm server restore 2027-01-02T02-41-07
+docker compose up -d
+```
+
+Only empty databases are filled, so a restore never deletes events:
+
+| Lost | Missing afterwards |
+|---|---|
+| ClickHouse | Nothing, if the backup is from a week that Postgres still keeps (`KEEP_WEEKS`). The server copies all later events from Postgres again |
+| Postgres | Events that were not copied yet, usually those of the last second. Also keys, boards and projects that changed after the backup. A project from after the backup keeps its events, and needs a name and new keys |
+| Both | Everything after the backup |
+
+- The command says what it restored, and warns if events are lost.
+- **To go back to a backup** although both databases are fine, delete their volumes first with
+  `docker compose down --volumes`. This deletes all later events.
+- People who were deleted after the backup are deleted again, for which the file `deleted-people` must be
+  beside the backups. Nobody can be brought back from a backup that way. Take the newest copy of the file.
+- `KEEP_MONTHS` applies when the server starts. Events that are too old by then are deleted again.
+- All dashboard sessions end when Postgres is restored, and the password is that of the backup, unless
+  `ADMIN_PASSWORD` is set.
+- If it stops halfway, run it again. It needs as much free disk as the backup has.
+- A backup can be restored by the same version of the server or a newer one.
+
+Try it once before you need it. On another machine, copy the folder `backups` next to `compose.yaml`, and
+run the same commands.
 
 ## Storage and limits
 

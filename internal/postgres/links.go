@@ -22,27 +22,33 @@ type LinkResults map[people.Result]int
 // applyLogins updates person_links. The logins must be in the order in which they count.
 func applyLogins(ctx context.Context, tx pgx.Tx, logins []people.Login) (LinkResults, error) {
 	results := LinkResults{}
+	return results, changeLinks(ctx, tx, logins, func(p *people.People, l people.Login) { results[p.Apply(l)]++ })
+}
+
+// changeLinks calls change for each login, with all links of the persons that it names, and
+// stores what that changes.
+func changeLinks(ctx context.Context, tx pgx.Tx, logins []people.Login, change func(*people.People, people.Login)) error {
 	if len(logins) == 0 {
-		return results, nil
+		return nil
 	}
 	var version int64
 	if err := tx.QueryRow(ctx, `UPDATE copy_state SET links_version = links_version + 1 RETURNING links_version`).Scan(&version); err != nil {
-		return nil, err
+		return err
 	}
 	for some := range slices.Chunk(logins, loginsAtOnce) {
 		stored, err := storedLinks(ctx, tx, some)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		p := people.New(stored)
 		for _, l := range some {
-			results[p.Apply(l)]++
+			change(p, l)
 		}
 		if err := storeLinks(ctx, tx, p.Changed(), version); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return results, nil
+	return nil
 }
 
 // storedLinks returns all links of every person that the logins name.

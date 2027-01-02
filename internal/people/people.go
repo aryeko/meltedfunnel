@@ -138,6 +138,17 @@ func (p *People) get(id ID) *person {
 	return who
 }
 
+// MarkKnown remembers that the known ID of a login that was applied before has logged in.
+func (p *People) MarkKnown(l Login) {
+	if l.Known == l.Other || !usable(l.Known) || !usable(l.Other) {
+		return
+	}
+	if who := p.get(ID{l.ProjectID, l.Known}); !who.known {
+		who.known = true
+		p.changed[ID{l.ProjectID, who.name}] = true
+	}
+}
+
 // Apply merges two persons if the rules allow it. The order of logins matters: the first
 // one to claim an anonymous ID gets it.
 func (p *People) Apply(l Login) Result {
@@ -148,11 +159,8 @@ func (p *People) Apply(l Login) Result {
 		return RefusedID
 	}
 	knownID, otherID := ID{l.ProjectID, l.Known}, ID{l.ProjectID, l.Other}
+	p.MarkKnown(l)
 	known, other := p.get(knownID), p.get(otherID)
-	if !known.known {
-		known.known = true
-		p.changed[ID{l.ProjectID, known.name}] = true
-	}
 	switch {
 	case known == other:
 		return Unchanged

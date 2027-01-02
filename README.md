@@ -110,8 +110,8 @@ flowchart LR
 
 Steps 0 to 5, the dashboard and the browser SDK are done. So are deleting one person's data and
 [a limit on how long events are kept](docs/operations.md#delete-old-events).
-[Backups](docs/operations.md#backups) are made every night if you turn them on. Still missing for
-version 1.0: restoring them with one command, and packaged releases.
+[Backups](docs/operations.md#backups) are made every night if you turn them on, and one command
+[restores](docs/operations.md#restore) them. Still missing for version 1.0: packaged releases.
 Copies of ClickHouse on more than one server are [in progress](https://github.com/aryeko/meltedfunnel/pull/26).
 
 Until 1.0, treat it as something to learn from and try out, not as the only home of data you need.
