@@ -1,0 +1,7 @@
+# The hardware limits of step 6's runs, so that two ClickHouse servers fit in Docker's 18 CPUs
+# and 26 GB. Put it last:
+#   COMPOSE_FILE=compose.yaml:compose.copies.yaml:docs/step-6/limits.yaml bench/run.sh ...
+services:
+  postgres: { cpus: 2, mem_limit: 2560m }
+  server: { cpus: 3, mem_limit: 1536m }
+  bench: { cpus: 2, mem_limit: 1792m }

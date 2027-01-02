@@ -25,8 +25,11 @@ var oldTable string
 // attempt to convert its table was cut off in the middle of a month.
 func TestConvertsOldEvents(t *testing.T) {
 	d := open(t, postgrestest.NewDatabase(t))
-	url := clickhousetest.NewDatabase(t)
-	var err error
+	servers, err := clickhouse.Servers(clickhousetest.NewDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := servers[0] // only a single server converts
 	if d.to, err = clickhouse.Open(url, 3, metrics.New()); err != nil {
 		t.Fatal(err)
 	}

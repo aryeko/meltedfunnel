@@ -29,7 +29,7 @@ func (s *Store) HasMonthsBefore(ctx context.Context, from time.Time) (bool, erro
 }
 
 func (s *Store) monthsBefore(ctx context.Context, from time.Time) ([]string, error) {
-	return collect(ctx, s.conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
+	return collectOn(ctx, s, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
 		`SELECT DISTINCT partition_id FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'events_v2' AND partition_id < $1
 		ORDER BY partition_id`, from.UTC().Format("200601"))
@@ -37,7 +37,9 @@ func (s *Store) monthsBefore(ctx context.Context, from time.Time) ([]string, err
 
 // CountExpired counts the events that Expire would delete.
 func (s *Store) CountExpired(ctx context.Context, from time.Time) (n uint64, err error) {
-	err = s.conn.QueryRow(ctx, "SELECT count() FROM events_v2 WHERE "+expiredSQL, day(from)).Scan(&n)
+	err = s.on(ctx, func(conn driver.Conn) error {
+		return conn.QueryRow(ctx, "SELECT count() FROM events_v2 WHERE "+expiredSQL, day(from)).Scan(&n)
+	})
 	return n, err
 }
 
@@ -45,7 +47,7 @@ func (s *Store) CountExpired(ctx context.Context, from time.Time) (n uint64, err
 // that were received before it: a wrong clock can put those in the future. The table activity
 // must be filled, and nothing else may write meanwhile. After an error, it can be repeated.
 func (s *Store) Expire(ctx context.Context, from time.Time) error {
-	late, err := collect(ctx, s.conn, func(rows driver.Rows) (week time.Time, err error) { return week, rows.Scan(&week) },
+	late, err := collectOn(ctx, s, func(rows driver.Rows) (week time.Time, err error) { return week, rows.Scan(&week) },
 		`SELECT DISTINCT `+weekSQL+` FROM events_v2 WHERE `+lateSQL, day(from))
 	if err != nil {
 		return err
@@ -55,7 +57,7 @@ func (s *Store) Expire(ctx context.Context, from time.Time) error {
 	if !first.Equal(from) && !slices.ContainsFunc(late, first.Equal) {
 		late = append(late, first) // it began in the month before
 	}
-	if err := s.conn.Exec(ctx, "DELETE FROM activity WHERE week < toDate32($1)", day(from)); err != nil {
+	if err := s.change(ctx, "activity", "DELETE FROM activity WHERE week < toDate32($1)", day(from)); err != nil {
 		return fmt.Errorf("delete old weeks: %w", err)
 	}
 	for _, week := range late {
@@ -68,7 +70,7 @@ func (s *Store) Expire(ctx context.Context, from time.Time) error {
 		return err
 	}
 	for _, month := range months {
-		if err := s.conn.Exec(ctx, "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
+		if err := s.change(ctx, "events_v2", "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
 			return fmt.Errorf("drop month %s: %w", month, err)
 		}
 	}
@@ -76,16 +78,23 @@ func (s *Store) Expire(ctx context.Context, from time.Time) error {
 	if err != nil || left == 0 {
 		return err
 	}
-	return s.conn.Exec(ctx, "DELETE FROM events_v2 WHERE "+expiredSQL, day(from))
+	return s.change(ctx, "events_v2", "DELETE FROM events_v2 WHERE "+expiredSQL, day(from))
 }
 
 // recountWeek makes the rows of one week in the table activity again, from the events that are
 // kept from a time on.
 func (s *Store) recountWeek(ctx context.Context, week, from time.Time) error {
-	if err := s.conn.Exec(ctx, "DELETE FROM activity WHERE week = toDate32($1)", day(week)); err != nil {
+	if err := s.change(ctx, "activity", "DELETE FROM activity WHERE week = toDate32($1)", day(week)); err != nil {
 		return err
 	}
-	return s.conn.Exec(ctx, "INSERT INTO activity (project_id, week, distinct_id, days, names)"+activitySQL+`
+	n, settings, err := s.writer(ctx)
+	if err != nil {
+		return err
+	}
+	if s.Copied() {
+		settings["insert_quorum_timeout"] = fillTimeout.Milliseconds()
+	}
+	return n.conn.Exec(clickhouse.Context(ctx, clickhouse.WithSettings(settings)), "INSERT INTO activity (project_id, week, distinct_id, days, names)"+activitySQL+`
 		WHERE `+keptSQL+` AND timestamp >= toDateTime64($2, 6, 'UTC') AND timestamp < toDateTime64($3, 6, 'UTC')
 		GROUP BY project_id, week, distinct_id`, day(from), day(week), day(week.AddDate(0, 0, 7)))
 }
@@ -101,7 +110,7 @@ func (s *Store) Active(ctx context.Context, ids []people.ID) (map[people.ID]bool
 			return nil, err
 		}
 	}
-	found, err := collect(clickhouse.Context(ctx, clickhouse.WithExternalTable(table)), s.conn, func(rows driver.Rows) (id people.ID, err error) {
+	found, err := collectOn(clickhouse.Context(ctx, clickhouse.WithExternalTable(table)), s, func(rows driver.Rows) (id people.ID, err error) {
 		var project uint64
 		err = rows.Scan(&project, &id.DistinctID)
 		id.ProjectID = int64(project)
@@ -121,7 +130,7 @@ func (s *Store) Active(ctx context.Context, ids []people.ID) (map[people.ID]bool
 // a DELETE would wait for the month.
 func (s *Store) Wipe(ctx context.Context, do func(rewrite func() error) error) error {
 	type partition struct{ table, id string }
-	partitions, err := collect(ctx, s.conn, func(rows driver.Rows) (p partition, err error) { return p, rows.Scan(&p.table, &p.id) },
+	partitions, err := collectOn(ctx, s, func(rows driver.Rows) (p partition, err error) { return p, rows.Scan(&p.table, &p.id) },
 		`SELECT DISTINCT table, partition_id FROM system.parts
 		WHERE active AND database = currentDatabase() AND has_lightweight_delete ORDER BY table, partition_id`)
 	if err != nil {
@@ -138,42 +147,58 @@ func (s *Store) Wipe(ctx context.Context, do func(rewrite func() error) error) e
 // wipePartition rewrites at most two files at once, or queries would have to share the CPUs with
 // up to 13. The setting says how many of the places for merges must be free for the next file.
 func (s *Store) wipePartition(ctx context.Context, table, id string) (err error) {
-	const setting = "number_of_free_entries_in_pool_to_execute_mutation"
+	writer, _, err := s.writer(ctx)
+	if err != nil {
+		return err
+	}
+	nodes := s.upWith(writer)
+	for _, n := range nodes { // copies do not share this setting
+		if err := n.limitWiping(ctx, table); err != nil {
+			return err
+		}
+		defer func() {
+			reset := n.conn.Exec(context.WithoutCancel(ctx), "ALTER TABLE "+table+" RESET SETTING "+wipeSetting)
+			err = errors.Join(err, reset)
+		}()
+	}
+	if err := nodes[0].conn.Exec(ctx, "ALTER TABLE "+table+" APPLY DELETED MASK IN PARTITION ID $1", id); err != nil {
+		return err
+	}
+	return waitForCopies(ctx, nodes, table)
+}
+
+const wipeSetting = "number_of_free_entries_in_pool_to_execute_mutation"
+
+func (n *node) limitWiping(ctx context.Context, table string) error {
 	var places float64
-	if err := s.conn.QueryRow(ctx, `SELECT arrayProduct(groupArray(toFloat64(value))) FROM system.server_settings
+	if err := n.conn.QueryRow(ctx, `SELECT arrayProduct(groupArray(toFloat64(value))) FROM system.server_settings
 		WHERE name IN ('background_pool_size', 'background_merges_mutations_concurrency_ratio')`).Scan(&places); err != nil {
 		return err
 	}
-	if err := s.conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY SETTING %s = %d", table, setting, max(int(places)-1, 0))); err != nil {
-		return err
-	}
-	defer func() {
-		err = errors.Join(err, s.conn.Exec(context.WithoutCancel(ctx), "ALTER TABLE "+table+" RESET SETTING "+setting))
-	}()
-	if err := s.conn.Exec(ctx, "ALTER TABLE "+table+" APPLY DELETED MASK IN PARTITION ID $1", id); err != nil {
-		return err
-	}
-	return s.waitForMutations(ctx, table)
+	return n.conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY SETTING %s = %d", table, wipeSetting, max(int(places)-1, 0)))
 }
 
 // Hidden returns how many files still have deleted rows.
 func (s *Store) Hidden(ctx context.Context) (files uint64, err error) {
-	err = s.conn.QueryRow(ctx, `SELECT count() FROM system.parts
-		WHERE active AND database = currentDatabase() AND has_lightweight_delete`).Scan(&files)
+	err = s.on(ctx, func(conn driver.Conn) error {
+		return conn.QueryRow(ctx, `SELECT count() FROM system.parts
+			WHERE active AND database = currentDatabase() AND has_lightweight_delete`).Scan(&files)
+	})
 	return files, err
 }
 
-// waitForMutations waits until a table's files are rewritten. ClickHouse can wait by itself, but
-// the connection gives up after five minutes without an answer.
-func (s *Store) waitForMutations(ctx context.Context, table string) error {
+// waitForMutation waits until a server has rewritten a table's files for one change. ClickHouse
+// can wait by itself, but the connection gives up after five minutes without an answer.
+func (n *node) waitForMutation(ctx context.Context, table, id string) error {
 	for {
-		var waiting uint64
+		var done uint64
 		var problem string
-		if err := s.conn.QueryRow(ctx, `SELECT count(), max(latest_fail_reason) FROM system.mutations
-			WHERE database = currentDatabase() AND table = $1 AND NOT is_done`, table).Scan(&waiting, &problem); err != nil {
+		// A copy can hear of the change a moment later.
+		if err := n.conn.QueryRow(ctx, `SELECT countIf(is_done), max(latest_fail_reason) FROM system.mutations
+			WHERE database = currentDatabase() AND table = $1 AND mutation_id = $2`, table, id).Scan(&done, &problem); err != nil {
 			return err
 		}
-		if waiting == 0 {
+		if done > 0 {
 			return nil
 		}
 		if problem != "" {

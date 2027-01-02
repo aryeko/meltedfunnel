@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one benchmark REPEATS times, each from freshly loaded data.
-# Usage: bench/run.sh ingest | batch | queries | mixed | board | outage
+# Usage: bench/run.sh ingest | batch | queries | mixed | board | outage | failover
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +21,7 @@ CLIENTS=${CLIENTS:-}
 
 case $run in
   ingest | batch | queries | board) ;;
-  mixed | outage) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
+  mixed | outage | failover) : "${RATE:?set RATE to half of the rate that the ingest run held}" ;;
   *) sed -n '2,3p' "$0" >&2; exit 2 ;;
 esac
 
@@ -143,9 +143,11 @@ replace=
 [[ ${REPLACE:-} == 1 ]] && replace=-replace
 logins=
 [[ ${LOGINS:-} == 1 ]] && logins=-logins
+direct=
+[[ ${DIRECT:-} == 1 ]] && direct=-direct
 load() {
   docker compose stop server # it would copy events while they are replaced
-  bench load -events "$EVENTS" -seed "$SEED" $logins $replace
+  bench load -events "$EVENTS" -seed "$SEED" $logins $direct $replace
   replace=-replace
   docker compose up -d server
   bench verify
@@ -153,10 +155,11 @@ load() {
 
 # Restarting the databases empties their own caches. The second command empties the
 # operating system's, for all of Docker.
+databases="postgres $(docker compose config --services | grep '^clickhouse' | xargs)"
 empty_caches() {
-  docker compose stop server postgres clickhouse
+  docker compose stop server $databases
   docker run --rm --privileged alpine:3.23 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
-  docker compose up -d --wait postgres clickhouse
+  docker compose up -d --wait $databases
   docker compose up -d server
 }
 
@@ -165,7 +168,7 @@ empty_caches() {
 read_only=
 [[ $run == queries || $run == board && -z $RATE ]] && read_only=1
 if [[ $read_only == 1 && ${KEEP:-} == 1 ]]; then
-  bench load -events "$EVENTS" -seed "$SEED" $logins -keep
+  bench load -events "$EVENTS" -seed "$SEED" $logins $direct -keep
   bench verify
 elif [[ $read_only == 1 ]]; then
   load
@@ -204,6 +207,17 @@ for ((i = 1; i <= REPEATS; i++)); do
       # ClickHouse is killed after a minute, and started again a minute later.
       (sleep 60; docker compose kill clickhouse; sleep 60; docker compose up -d clickhouse) &
       measure ingest -connections "$CONNECTIONS" -batch 1 -start "$RATE" -max "$RATE" -stage 180s
+      wait
+      ;;
+    failover)
+      load
+      # Needs compose.copies.yaml. The first 180 s have no queries. Then clients query while
+      # one ClickHouse server is killed for half a minute, and later the other one.
+      (
+        sleep 215; docker compose kill clickhouse-2; sleep 30; docker compose up -d clickhouse-2
+        sleep 45; docker compose kill clickhouse; sleep 30; docker compose up -d clickhouse
+      ) &
+      measure mixed -connections "$CONNECTIONS" -rate "$RATE" -query "$QUERIES" -clients "${CLIENTS:-16}" -stage 180s
       wait
       ;;
   esac

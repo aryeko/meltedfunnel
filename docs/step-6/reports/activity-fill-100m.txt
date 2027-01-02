@@ -1,0 +1,24 @@
+Filling the table, one ClickHouse server, 5ea2866. Columns: end of the INSERT, seconds, peak memory, rows read, parts spilled to disk, CPU seconds.
+2026/12/29 06:41:08 INFO adding events to the table for weekly users and retention month=202606 number=1 of=4
+2026/12/29 06:41:08 INFO adding events to the table for weekly users and retention month=202607 number=2 of=4
+2026/12/29 06:41:14 INFO adding events to the table for weekly users and retention month=202608 number=3 of=4
+2026/12/29 06:41:20 INFO adding events to the table for weekly users and retention month=202609 number=4 of=4
+2026/12/29 06:41:25 INFO weekly users and retention are fast from now on
+1. │ 2026-12-29 06:41:08 │ QueryFinish │ 0.3 │ 131.80 MiB │   1111111 │      0 │   0.3 │                      │
+2. │ 2026-12-29 06:41:14 │ QueryFinish │ 5.7 │ 767.19 MiB │  34444445 │     90 │   8.4 │                      │
+3. │ 2026-12-29 06:41:20 │ QueryFinish │ 6.2 │ 798.81 MiB │  34444444 │    118 │   9.2 │                      │
+4. │ 2026-12-29 06:41:25 │ QueryFinish │ 5.3 │ 706.67 MiB │  30319994 │     80 │     8 │                      │
+
+After the merges: table, rows, parts, bytes
+activity	11189427	3	242120684
+activity_filled	5	1	543
+events_v2	100319994	15	8314005494
+person_links	299980	1	2270260
+
+Compared with the events, for each project and week and ID
+clickhouse project 2 wrong/keys/only in events/only in activity: 0	2883568	0	0
+clickhouse project 3 wrong/keys/only in events/only in activity: 0	1473538	0	0
+clickhouse project 4 wrong/keys/only in events/only in activity: 0	995191	0	0
+clickhouse project 5 wrong/keys/only in events/only in activity: 0	753227	0	0
+clickhouse project 6 wrong/keys/only in events/only in activity: 0	606887	0	0
+CHECK clickhouse: 0 wrong of 10801088 keys; events 100319994, distinct keys in activity 10801088, rows 11189427

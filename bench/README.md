@@ -17,13 +17,23 @@ stops until you add `REPLACE=1`.
 | `mixed` | Do reads and writes hurt each other? | A fixed event rate with 0, 1, 4 and 16 clients querying. Needs `RATE`: half of what `ingest` held |
 | `board` | How long until a dashboard is complete? | Six charts asked for at the same moment, by 1 and then by 4 viewers, 100 times. With `RATE`, for a minute each while events arrive |
 | `outage` | Is anything lost while ClickHouse is down? | Three minutes at `RATE`. ClickHouse is killed after the first and started again after the second |
+| `failover` | Do charts keep working when a ClickHouse server is lost? | Three minutes at `RATE`, then three more with 16 query clients. One of two servers is killed for 30 s, and later the other |
 
 Options: `EVENTS` (default 1,000,000), `SEED` (1), `REPEATS` (3), `STAGE` (60s),
 `START` and `MAX_RATE` for ingest, `CONNECTIONS` (256), and `MONITORING=0` to run without Prometheus and Grafana.
+`COMPOSE_FILE` adds more Compose files. `failover` needs the one with two ClickHouse servers:
+
+```bash
+COMPOSE_FILE=compose.yaml:compose.copies.yaml RATE=12800 make bench RUN=failover
+```
+
 `KEEP=1` lets `queries`, and `board` without `RATE`, use the events that are already stored, such as after an upgrade.
 
 `LOGINS=1` adds a login for three in ten IDs, so that they belong to another ID's person.
 It works with `KEEP=1` too, and then `waited` says how long applying them took.
+
+`DIRECT=1` lets `queries` load its events into ClickHouse only, for a dataset that is too large
+for Postgres.
 
 `QUERIES` picks what `queries` and `mixed` run, such as `QUERIES=funnel,retention`:
 
@@ -110,7 +120,7 @@ If a firewall blocks that, allow port 9467 from Docker's networks or add `MONITO
   than the server acknowledged, or more than were sent. An event sent twice counts once.
 - It then waits until every event is in ClickHouse, which `report.json` records as
   `catch_up_seconds`. Both databases must hold the same number of events and the same
-  `uuid`s, for each project and week.
+  `uuid`s, for each project and week. With two ClickHouse servers, this is checked on each.
 - Loading writes to Postgres directly. The server then copies the events to ClickHouse the
   way it copies those from before an upgrade: in ranges of the table, not by transaction.
 - Postgres drops no old weeks during a benchmark (`KEEP_WEEKS=0`), because the data is from

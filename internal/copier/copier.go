@@ -34,6 +34,7 @@ type Worker struct {
 	Deleted    func() // called after people were deleted, or nil
 
 	nextDrop time.Time
+	nextFill time.Time
 	// Held while files are rewritten: a DELETE would wait for that, and the next batch with it.
 	rewriting sync.Mutex
 }
@@ -103,6 +104,13 @@ func (w *Worker) work(ctx context.Context) error {
 	}
 	for {
 		started := time.Now()
+		if w.To.TablesMissing() && !started.Before(w.nextFill) {
+			w.nextFill = started.Add(retryAfter)
+			// Copying goes on without it, so this is not an error of the worker.
+			if err := w.To.CreateTables(ctx); err != nil {
+				slog.Warn("could not fill an empty ClickHouse server, trying again soon", "error", err)
+			}
+		}
 		more, err := w.step(ctx, source)
 		if err != nil {
 			return err
@@ -191,14 +199,16 @@ func (w *Worker) copyTo(ctx context.Context, source *postgres.CopySource, b *pos
 	count func(context.Context) (uint64, error)) error {
 	start := time.Now()
 	var received []time.Time
-	n, err := insert(ctx, b.Token, func(add func(*postgres.Event) error) error {
+	read := func(add func(*postgres.Event) error) error {
+		received = nil
 		return source.Read(ctx, b, func(e *postgres.Event) error {
 			if !b.Old {
 				received = append(received, e.ReceivedAt)
 			}
 			return add(e)
 		})
-	})
+	}
+	n, err := insert(ctx, b.Token, read)
 	if err != nil {
 		return fmt.Errorf("copy batch %s: %w", b.Token, err)
 	}
@@ -211,6 +221,15 @@ func (w *Worker) copyTo(ctx context.Context, source *postgres.CopySource, b *pos
 	stored, err := count(ctx)
 	if err != nil {
 		return err
+	}
+	if stored < before+n && w.To.Copied() {
+		slog.Warn("ClickHouse skipped events that no copy has, storing them again", "batch", b.Token, "missing", before+n-stored)
+		if err := w.To.InsertMissing(ctx, b.Token, read); err != nil {
+			return fmt.Errorf("store the missing events of batch %s: %w", b.Token, err)
+		}
+		if stored, err = count(ctx); err != nil {
+			return err
+		}
 	}
 	if stored != before+n {
 		return fmt.Errorf("ClickHouse has %d events after batch %s, want %d", stored, b.Token, before+n)

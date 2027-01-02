@@ -72,6 +72,52 @@ func CompareDatabases(ctx context.Context, databaseURL, clickHouseURL string) er
 	if err != nil {
 		return err
 	}
+	servers, err := clickhouse.Servers(clickHouseURL)
+	if err != nil {
+		return err
+	}
+	for _, server := range servers {
+		if err := compareServer(ctx, want, server); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CompareCounts checks a dataset that Postgres does not hold: every ClickHouse server must
+// have as many events as the dataset and Postgres together.
+func CompareCounts(ctx context.Context, databaseURL, clickHouseURL string, events int) error {
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	var want uint64
+	if err := conn.QueryRow(ctx, "SELECT count(*) + $1 FROM events", events).Scan(&want); err != nil {
+		return err
+	}
+	servers, err := clickhouse.Servers(clickHouseURL)
+	if err != nil {
+		return err
+	}
+	for _, server := range servers {
+		columns, err := clickhouse.Open(server, 1, metrics.New())
+		if err != nil {
+			return err
+		}
+		got, err := columns.Count(ctx)
+		columns.Close()
+		if err != nil {
+			return err
+		}
+		if got != want {
+			return fmt.Errorf("a ClickHouse server has %d events instead of %d", got, want)
+		}
+	}
+	return nil
+}
+
+func compareServer(ctx context.Context, want []postgres.WeekCount, clickHouseURL string) error {
 	columns, err := clickhouse.Open(clickHouseURL, 1, metrics.New())
 	if err != nil {
 		return err

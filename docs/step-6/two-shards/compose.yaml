@@ -1,0 +1,23 @@
+# A trial of two shards by hand: each ClickHouse server holds half of the events, and one of them
+# puts the answers together. The server knows nothing about it. Not for real use: nothing is copied,
+# and a batch that is stored on one server only would be noticed but not repaired.
+#   COMPOSE_FILE=compose.yaml:docs/step-6/limits.yaml:docs/step-6/two-shards/compose.yaml
+# Then follow load.sh in this folder.
+services:
+  clickhouse:
+    volumes: ["./docs/step-6/two-shards/shards.xml:/etc/clickhouse-server/config.d/shards.xml:ro"]
+  clickhouse-2:
+    extends: { file: ./compose.yaml, service: clickhouse }
+    ports: !override ["127.0.0.1:9002:9000"]
+    volumes: !override
+      - clickhouse-2-data:/var/lib/clickhouse
+      - ./clickhouse.xml:/etc/clickhouse-server/config.d/meltedfunnel.xml:ro
+      - ./docs/step-6/two-shards/shards.xml:/etc/clickhouse-server/config.d/shards.xml:ro
+  # With this setting, an insert ends only when both servers have their half.
+  server:
+    environment: { CLICKHOUSE_URL: "clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000/shards?distributed_foreground_insert=1" }
+  bench:
+    environment: { CLICKHOUSE_URL: "clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000/shards?distributed_foreground_insert=1" }
+
+volumes:
+  clickhouse-2-data:

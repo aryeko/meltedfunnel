@@ -58,6 +58,7 @@ type Metrics struct {
 	copyBatches prometheus.Histogram
 	copyDelay   prometheus.Histogram
 	logins      *prometheus.CounterVec
+	copies      *prometheus.GaugeVec
 	// oldestUncopied is when the oldest event that waits to be copied was received, in
 	// microseconds since 1970, or 0 if none waits.
 	oldestUncopied atomic.Int64
@@ -90,9 +91,11 @@ func New() *Metrics {
 			Help: "From receiving an event to having it in ClickHouse, where queries see it."}),
 		logins: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mf_logins_total", Help: "Logins that name a second ID, by what they did."}, []string{"result"}),
+		copies: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "mf_clickhouse_ready", Help: "1 if a ClickHouse server is up and has all events. Only with more than one."}, []string{"server"}),
 	}
 	// Read at every scrape, so it also rises while copying is stuck.
-	m.registry.MustRegister(m.copied, m.copyBatches, m.copyDelay, m.logins, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+	m.registry.MustRegister(m.copied, m.copyBatches, m.copyDelay, m.logins, m.copies, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "mf_copy_lag_seconds", Help: "Age of the oldest event that is not in ClickHouse yet."},
 		func() float64 {
 			oldest := m.oldestUncopied.Load()
@@ -158,6 +161,15 @@ func (m *Metrics) ObserveCopy(start, visible time.Time, events int, received []t
 
 // CountLogins adds logins that had one result.
 func (m *Metrics) CountLogins(result string, n int) { m.logins.WithLabelValues(result).Add(float64(n)) }
+
+// SetCopy records whether a ClickHouse server is up and has all events.
+func (m *Metrics) SetCopy(server string, ready bool) {
+	value := 0.0
+	if ready {
+		value = 1
+	}
+	m.copies.WithLabelValues(server).Set(value)
+}
 
 // WatchQueue reports how many events wait for a writer, read at every scrape.
 func (m *Metrics) WatchQueue(length func() int) {

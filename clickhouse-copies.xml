@@ -1,0 +1,20 @@
+<!-- For ClickHouse servers that each hold a copy of all events. See compose.copies.yaml. -->
+<clickhouse>
+    <zookeeper>
+        <node><host>keeper-1</host><port>9181</port></node>
+        <node><host>keeper-2</host><port>9181</port></node>
+        <node><host>keeper-3</host><port>9181</port></node>
+        <!-- A server that stops counts as gone after this time. -->
+        <session_timeout_ms>10000</session_timeout_ms>
+    </zookeeper>
+    <!-- Must differ on each server. The other servers fetch events from this address. -->
+    <macros><replica from_env="COPY_NAME"/></macros>
+    <interserver_http_host from_env="COPY_NAME"/>
+    <default_replica_path>/clickhouse/{database}/{table}</default_replica_path>
+    <default_replica_name>{replica}</default_replica_name>
+    <merge_tree>
+        <!-- Remember the tokens of batches for a year instead of an hour. A batch that is
+             repeated after a long stop would otherwise be stored twice. -->
+        <replicated_deduplication_window_seconds>31536000</replicated_deduplication_window_seconds>
+    </merge_tree>
+</clickhouse>

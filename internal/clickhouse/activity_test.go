@@ -10,7 +10,6 @@ import (
 
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse/clickhousetest"
-	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/people"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
@@ -77,16 +76,6 @@ func answers(t *testing.T, store *clickhouse.Store) (all []any) {
 	return all
 }
 
-func openStore(t *testing.T, url string) *clickhouse.Store {
-	t.Helper()
-	store, err := clickhouse.Open(url, 3, metrics.New())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
-	return store
-}
-
 // expectFilled fails unless queries use the table activity, or do not use it yet.
 func expectFilled(t *testing.T, store *clickhouse.Store, want bool) {
 	t.Helper()
@@ -102,11 +91,6 @@ func TestFillsActivity(t *testing.T) {
 	store, db := openStore(t, url), clickhousetest.Connect(t, url)
 	if err := store.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
-	}
-	for _, table := range []string{"activity_view", "activity", "activity_filled"} {
-		if err := db.Exec(t.Context(), "DROP TABLE "+table+" SYNC"); err != nil {
-			t.Fatal(err)
-		}
 	}
 	insert := func(token string, seed uint64) {
 		t.Helper()
@@ -125,7 +109,15 @@ func TestFillsActivity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	expectFilled(t, store, false) // without its tables
+	if store.Copied() { // copies always had these tables
+		exec(t, db, "TRUNCATE TABLE activity")
+		exec(t, db, "TRUNCATE TABLE activity_filled")
+	} else {
+		exec(t, db, "DROP TABLE activity_view SYNC")
+		exec(t, db, "DROP TABLE activity SYNC")
+		exec(t, db, "DROP TABLE activity_filled SYNC")
+	}
+	expectFilled(t, store, false)
 	if err := store.CreateTables(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -134,16 +126,12 @@ func TestFillsActivity(t *testing.T) {
 	want := answers(t, store)
 
 	// The first attempt ends at a month that cannot be stored.
-	if err := db.Exec(t.Context(), "ALTER TABLE activity ADD CONSTRAINT broken CHECK week < '2026-09-20'"); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, "ALTER TABLE activity ADD CONSTRAINT broken CHECK week < '2026-09-20' SETTINGS alter_sync = 2")
 	if err := store.FillActivity(t.Context()); err == nil {
 		t.Fatal("filled the table in spite of the error")
 	}
 	expectFilled(t, store, false)
-	if err := db.Exec(t.Context(), "ALTER TABLE activity DROP CONSTRAINT broken"); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, "ALTER TABLE activity DROP CONSTRAINT broken SETTINGS alter_sync = 2")
 	if err := store.FillActivity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -163,9 +151,7 @@ func TestActivityGetsARepeatedBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectFilled(t, store, true)
-	if err := db.Exec(t.Context(), "ALTER TABLE activity ADD CONSTRAINT broken CHECK week < '2026-09-20'"); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, "ALTER TABLE activity ADD CONSTRAINT broken CHECK week < '2026-09-20' SETTINGS alter_sync = 2")
 	if _, err := store.Insert(t.Context(), "a:1", someEvents(1, 3000)); err == nil {
 		t.Fatal("stored the batch in spite of the error")
 	}
@@ -174,13 +160,9 @@ func TestActivityGetsARepeatedBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d of 3000 events are stored after the error", events)
-	if err := db.Exec(t.Context(), "ALTER TABLE activity DROP CONSTRAINT broken"); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, "ALTER TABLE activity DROP CONSTRAINT broken SETTINGS alter_sync = 2")
 	// Remove what the first attempt may have added, so that only the next one can.
-	if err := db.Exec(t.Context(), "TRUNCATE TABLE activity"); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, "TRUNCATE TABLE activity")
 	for range 2 {
 		if _, err := store.Insert(t.Context(), "a:1", someEvents(1, 3000)); err != nil {
 			t.Fatal(err)
@@ -190,9 +172,7 @@ func TestActivityGetsARepeatedBatch(t *testing.T) {
 		t.Errorf("%d events, %v, want 3000", n, err)
 	}
 	got := answers(t, store)
-	if err := db.Exec(t.Context(), "TRUNCATE TABLE activity_filled"); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, "TRUNCATE TABLE activity_filled")
 	fromEvents := openStore(t, url)
 	expectFilled(t, fromEvents, false)
 	if want := answers(t, fromEvents); !reflect.DeepEqual(got, want) {

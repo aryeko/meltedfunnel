@@ -30,15 +30,13 @@ GROUP BY project_id, week, distinct_id`
 	activityFilledSQL = `CREATE TABLE IF NOT EXISTS activity_filled (month String) ENGINE = MergeTree ORDER BY month
 SETTINGS fsync_after_insert = 1, fsync_part_directory = 1`
 	allMonths = "all"
+	// How long to wait until other copies have a part of a month, which is large.
+	fillTimeout = 5 * time.Minute
 )
 
-func (s *Store) createActivity(ctx context.Context) error {
-	for _, sql := range []string{activitySchema, activityViewSQL, activityFilledSQL} {
-		if err := s.conn.Exec(ctx, sql); err != nil {
-			return err
-		}
-	}
-	// The view sees everything from the first event on, so nothing is left to add.
+// markIfEmpty marks all months as filled if there are no events. The view, which must exist,
+// sees everything from the first event on, so nothing is left to add.
+func (s *Store) markIfEmpty(ctx context.Context) error {
 	if events, err := s.Count(ctx); err != nil || events > 0 {
 		return err
 	}
@@ -57,8 +55,10 @@ func (s *Store) ActivityFilled(ctx context.Context) (bool, error) {
 	}
 	// A server can answer queries before another one creates the tables of its version.
 	var tables uint64
-	if err := s.conn.QueryRow(ctx, `SELECT count() FROM system.tables
-		WHERE database = currentDatabase() AND name = 'activity_filled'`).Scan(&tables); err != nil || tables == 0 {
+	if err := s.on(ctx, func(conn driver.Conn) error {
+		return conn.QueryRow(ctx, `SELECT count() FROM system.tables
+			WHERE database = currentDatabase() AND name = 'activity_filled'`).Scan(&tables)
+	}); err != nil || tables == 0 {
 		return false, err
 	}
 	filled, err := s.filledMonths(ctx)
@@ -70,8 +70,12 @@ func (s *Store) ActivityFilled(ctx context.Context) (bool, error) {
 }
 
 func (s *Store) filledMonths(ctx context.Context) (map[string]bool, error) {
-	months, err := collect(ctx, s.conn, func(rows driver.Rows) (m string, err error) { return m, rows.Scan(&m) },
-		"SELECT month FROM activity_filled")
+	var months []string
+	err := s.on(ctx, func(conn driver.Conn) (err error) {
+		months, err = collect(ctx, conn, func(rows driver.Rows) (m string, err error) { return m, rows.Scan(&m) },
+			"SELECT month FROM activity_filled")
+		return err
+	})
 	filled := make(map[string]bool, len(months))
 	for _, m := range months {
 		filled[m] = true
@@ -80,7 +84,7 @@ func (s *Store) filledMonths(ctx context.Context) (map[string]bool, error) {
 }
 
 func (s *Store) markFilled(ctx context.Context, month string) error {
-	return s.conn.Exec(ctx, "INSERT INTO activity_filled VALUES ($1)", month)
+	return s.fill(ctx, "INSERT INTO activity_filled VALUES ($1)", month)
 }
 
 // FillActivity adds the events that were stored before the view was there. Events can be
@@ -93,21 +97,22 @@ func (s *Store) FillActivity(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	months, err := collect(ctx, s.conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
-		`SELECT DISTINCT partition_id FROM system.parts
-		WHERE active AND database = currentDatabase() AND table = 'events_v2' ORDER BY partition_id`)
+	var months []string
+	err = s.on(ctx, func(conn driver.Conn) (err error) {
+		months, err = collect(ctx, conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
+			`SELECT DISTINCT partition_id FROM system.parts
+			WHERE active AND database = currentDatabase() AND table = 'events_v2' ORDER BY partition_id`)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	// Leave most of the CPU and memory to copying and queries.
-	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
-		"max_threads": 2, "max_insert_threads": 1, "max_bytes_before_external_group_by": 500 << 20}))
 	for i, month := range months {
 		if filled[month] {
 			continue
 		}
 		slog.Info("adding events to the table for weekly users and retention", "month", month, "number", i+1, "of", len(months))
-		if err := s.conn.Exec(ctx, "INSERT INTO activity (project_id, week, distinct_id, days, names)"+activitySQL+`
+		if err := s.fill(ctx, "INSERT INTO activity (project_id, week, distinct_id, days, names)"+activitySQL+`
 			WHERE _partition_id = $1 GROUP BY project_id, week, distinct_id`, month); err != nil {
 			return fmt.Errorf("month %s: %w", month, err)
 		}
@@ -120,6 +125,21 @@ func (s *Store) FillActivity(ctx context.Context) error {
 	}
 	slog.Info("weekly users and retention are fast from now on")
 	return nil
+}
+
+// fill runs an INSERT that every copy that is up must have before the next step.
+func (s *Store) fill(ctx context.Context, sql, month string) error {
+	n, settings, err := s.writer(ctx)
+	if err != nil {
+		return err
+	}
+	if s.Copied() {
+		settings["insert_quorum_timeout"] = fillTimeout.Milliseconds()
+	}
+	// Leave most of the CPU and memory to copying and queries.
+	settings["max_threads"], settings["max_insert_threads"] = 2, 1
+	settings["max_bytes_before_external_group_by"] = 500 << 20
+	return n.conn.Exec(clickhouse.Context(ctx, clickhouse.WithSettings(settings)), sql, month)
 }
 
 // usersPerWeekQuery is UsersPerWeekQuery without filters.

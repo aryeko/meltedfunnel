@@ -21,10 +21,14 @@ var ErrConverting = errors.New("events of an older version are still being conve
 // events once got stuck until ClickHouse gave up after 5 minutes.
 const maxConvertEvents = 1_000_000
 
-// HasOldEvents reports whether the table of an older version is there.
+// HasOldEvents reports whether the table of an older version is there. Servers that hold copies
+// never have it, because createCopies refuses it.
 func (s *Store) HasOldEvents(ctx context.Context) (bool, error) {
+	if s.Copied() {
+		return false, nil
+	}
 	var tables uint64
-	err := s.conn.QueryRow(ctx, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'events'").Scan(&tables)
+	err := s.nodes[0].conn.QueryRow(ctx, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'events'").Scan(&tables)
 	return tables > 0, err
 }
 
@@ -37,7 +41,7 @@ func (s *Store) InsertOld(ctx context.Context, token string, read func(func(*pos
 
 // CountOld is Count for the table of an older version.
 func (s *Store) CountOld(ctx context.Context) (n uint64, err error) {
-	err = s.conn.QueryRow(ctx, "SELECT count() FROM events").Scan(&n)
+	err = s.nodes[0].conn.QueryRow(ctx, "SELECT count() FROM events").Scan(&n)
 	return n, err
 }
 
@@ -62,7 +66,7 @@ func (s *Store) checkConverted(ctx context.Context) error {
 // old month is dropped only once the new table has it. So it can be stopped at any time and
 // called again. Nothing else may write to either table before it ends.
 func (s *Store) Convert(ctx context.Context) error {
-	months, err := collect(ctx, s.conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
+	months, err := collect(ctx, s.nodes[0].conn, func(rows driver.Rows) (id string, err error) { return id, rows.Scan(&id) },
 		`SELECT DISTINCT partition_id FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'events' ORDER BY partition_id`)
 	if err != nil {
@@ -76,7 +80,7 @@ func (s *Store) Convert(ctx context.Context) error {
 		"ALTER TABLE events MODIFY SETTING old_parts_lifetime = 0",
 		"ALTER TABLE events_v2 MODIFY SETTING min_rows_to_fsync_after_merge = 1, old_parts_lifetime = 0",
 	} {
-		if err := s.conn.Exec(ctx, sql); err != nil {
+		if err := s.nodes[0].conn.Exec(ctx, sql); err != nil {
 			return err
 		}
 	}
@@ -91,7 +95,7 @@ func (s *Store) Convert(ctx context.Context) error {
 		"ALTER TABLE events_v2 RESET SETTING min_rows_to_fsync_after_merge",
 		"DROP TABLE events SYNC", // last, because it ends the conversion
 	} {
-		if err := s.conn.Exec(ctx, sql); err != nil {
+		if err := s.nodes[0].conn.Exec(ctx, sql); err != nil {
 			return err
 		}
 	}
@@ -101,10 +105,10 @@ func (s *Store) Convert(ctx context.Context) error {
 
 func (s *Store) convertMonth(ctx context.Context, month string) error {
 	// An attempt that was stopped can have left a part of the month.
-	if err := s.conn.Exec(ctx, "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
+	if err := s.nodes[0].conn.Exec(ctx, "ALTER TABLE events_v2 DROP PARTITION ID $1", month); err != nil {
 		return err
 	}
-	rows, err := s.conn.Query(ctx, `SELECT project_id, event, timestamp, received_at, uuid, distinct_id, properties
+	rows, err := s.nodes[0].conn.Query(ctx, `SELECT project_id, event, timestamp, received_at, uuid, distinct_id, properties
 		FROM events WHERE _partition_id = $1`, month)
 	if err != nil {
 		return err
@@ -135,11 +139,11 @@ func (s *Store) convertMonth(ctx context.Context, month string) error {
 		inserted += n
 	}
 	var stored uint64
-	if err := s.conn.QueryRow(ctx, "SELECT count() FROM events_v2 WHERE _partition_id = $1", month).Scan(&stored); err != nil {
+	if err := s.nodes[0].conn.QueryRow(ctx, "SELECT count() FROM events_v2 WHERE _partition_id = $1", month).Scan(&stored); err != nil {
 		return err
 	}
 	if stored != inserted {
 		return fmt.Errorf("the new table has %d events, want %d", stored, inserted)
 	}
-	return s.conn.Exec(ctx, "ALTER TABLE events DROP PARTITION ID $1", month)
+	return s.nodes[0].conn.Exec(ctx, "ALTER TABLE events DROP PARTITION ID $1", month)
 }

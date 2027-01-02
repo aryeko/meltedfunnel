@@ -21,20 +21,21 @@ type Info struct {
 	ActivityBytes uint64 `json:"activity_bytes"`
 }
 
-// Describe returns the state of the database now.
+// Describe returns the state of the database now, or of one copy.
 func (s *Store) Describe(ctx context.Context) (*Info, error) {
+	conn := s.inOrder()[0].conn
 	info := &Info{Settings: map[string]string{}, Columns: map[string]uint64{}}
-	if err := s.conn.QueryRow(ctx, `SELECT version(), sum(rows), count(), sum(bytes_on_disk) FROM system.parts
+	if err := conn.QueryRow(ctx, `SELECT version(), sum(rows), count(), sum(bytes_on_disk) FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'events_v2'`).
 		Scan(&info.Version, &info.Events, &info.Parts, &info.Bytes); err != nil {
 		return nil, err
 	}
-	if err := s.conn.QueryRow(ctx, `SELECT sum(bytes_on_disk) FROM system.parts
+	if err := conn.QueryRow(ctx, `SELECT sum(bytes_on_disk) FROM system.parts
 		WHERE active AND database = currentDatabase() AND table = 'activity'`).Scan(&info.ActivityBytes); err != nil {
 		return nil, err
 	}
 	type pair struct{ name, value string }
-	settings, err := collect(ctx, s.conn, func(rows driver.Rows) (p pair, err error) {
+	settings, err := collect(ctx, conn, func(rows driver.Rows) (p pair, err error) {
 		return p, rows.Scan(&p.name, &p.value)
 	}, `SELECT name, value FROM system.server_settings WHERE changed`)
 	if err != nil {
@@ -47,7 +48,7 @@ func (s *Store) Describe(ctx context.Context) (*Info, error) {
 		name  string
 		bytes uint64
 	}
-	sizes, err := collect(ctx, s.conn, func(rows driver.Rows) (c size, err error) {
+	sizes, err := collect(ctx, conn, func(rows driver.Rows) (c size, err error) {
 		return c, rows.Scan(&c.name, &c.bytes)
 	}, `SELECT name, data_compressed_bytes FROM system.columns WHERE database = currentDatabase() AND table = 'events_v2'`)
 	for _, c := range sizes {
@@ -58,13 +59,14 @@ func (s *Store) Describe(ctx context.Context) (*Info, error) {
 
 // Explain returns which parts of the table a query reads, and what running it once took.
 func (s *Store) Explain(ctx context.Context, sql string, args ...any) ([]string, error) {
+	conn := s.inOrder()[0].conn // the log of queries is not copied
 	line := func(rows driver.Rows) (l string, err error) { return l, rows.Scan(&l) }
-	plan, err := collect(s.limited(ctx), s.conn, line, "EXPLAIN indexes = 1 "+sql, args...)
+	plan, err := collect(s.limited(ctx), conn, line, "EXPLAIN indexes = 1 "+sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	id := uuid.New().String()
-	rows, err := s.conn.Query(s.limited(ctx, clickhouse.WithQueryID(id)), sql, args...)
+	rows, err := conn.Query(s.limited(ctx, clickhouse.WithQueryID(id)), sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +75,10 @@ func (s *Store) Explain(ctx context.Context, sql string, args ...any) ([]string,
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	if err := s.conn.Exec(ctx, "SYSTEM FLUSH LOGS query_log"); err != nil {
+	if err := conn.Exec(ctx, "SYSTEM FLUSH LOGS query_log"); err != nil {
 		return nil, err
 	}
-	cost, err := collect(ctx, s.conn, line, `
+	cost, err := collect(ctx, conn, line, `
 		SELECT format('{} ms, read {} rows and {}, used {} of memory', toString(query_duration_ms),
 			toString(read_rows), formatReadableSize(read_bytes), formatReadableSize(memory_usage))
 		FROM system.query_log WHERE query_id = $1 AND type = 'QueryFinish'`, id)

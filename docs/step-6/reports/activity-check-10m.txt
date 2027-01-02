@@ -1,0 +1,55 @@
+Data after the 10M runs, by run: events, different uuids and a hash in ClickHouse, table rows, and the comparison of activity with the events
+
+== 20261229-065501-mixed
+clickhouse events, different uuids, hash: 14607999	14607999	11567877100480822163
+clickhouse	activity	4	1344205	31969945
+clickhouse	events_v2	22	14607999	1218123115
+Postgres events, different uuids: 14607999|14607999
+CHECK clickhouse: 0 wrong of 1242820 keys; events 14607999, distinct keys in activity 1242820, rows 1344205
+
+== 20261229-072419-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	5709108871613243027
+clickhouse	events_v2	22	14608000	1218055775
+Postgres events, different uuids: 14608000|14608000
+
+== 20261229-073326-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	4366395558475235252
+clickhouse	activity	3	1335430	31815510
+clickhouse	events_v2	26	14608000	1218206999
+Postgres events, different uuids: 14608000|14608000
+CHECK clickhouse: 0 wrong of 1242820 keys; events 14608000, distinct keys in activity 1242820, rows 1335430
+
+== 20261229-075104-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	2307169539557057822
+clickhouse	activity	4	1355122	31890672
+clickhouse	events_v2	22	14608000	1218158258
+Postgres events, different uuids: 14608000|14608000
+CHECK clickhouse: 0 wrong of 1242820 keys; events 14608000, distinct keys in activity 1242820, rows 1355122
+
+== 20261229-080021-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	15548447171672096772
+clickhouse	events_v2	22	14608000	1218202500
+Postgres events, different uuids: 14608000|14608000
+
+== 20261229-080932-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	6513140221618957541
+clickhouse	activity	4	1353642	31869227
+clickhouse	events_v2	22	14608000	1218177591
+Postgres events, different uuids: 14608000|14608000
+CHECK clickhouse: 0 wrong of 1242820 keys; events 14608000, distinct keys in activity 1242820, rows 1353642
+
+== 20261229-081848-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	8993137686905747169
+clickhouse	events_v2	22	14608000	1218146858
+Postgres events, different uuids: 14608000|14608000
+
+== 20261229-082814-mixed
+clickhouse events, different uuids, hash: 14608000	14608000	10843928348071303365
+clickhouse	activity	8	1369286	32049226
+clickhouse	events_v2	22	14608000	1218083594
+clickhouse-2 events, different uuids, hash: 14608000	14608000	10843928348071303365
+clickhouse-2	activity	8	1369286	32049226
+clickhouse-2	events_v2	22	14608000	1218083594
+Postgres events, different uuids: 14608000|14608000
+CHECK clickhouse: 0 wrong of 1242820 keys; events 14608000, distinct keys in activity 1242820, rows 1355221
+CHECK clickhouse-2: 0 wrong of 1242820 keys; events 14608000, distinct keys in activity 1242820, rows 1355221

@@ -10,12 +10,15 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
+	clickhousego "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 )
 
 // NewDatabase creates an empty database, dropped when the test ends, and returns
-// its URL. Without TEST_CLICKHOUSE_URL the test is skipped, or fails in CI.
+// its URL. Without TEST_CLICKHOUSE_URL the test is skipped, or fails in CI. If that has several
+// addresses, the database is created on each server.
 func NewDatabase(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("TEST_CLICKHOUSE_URL")
@@ -25,18 +28,24 @@ func NewDatabase(t *testing.T) string {
 		}
 		t.Skip("TEST_CLICKHOUSE_URL is not set; run make test")
 	}
-	admin := Connect(t, base)
 	name := "test_" + strings.ReplaceAll(uuid.New().String(), "-", "")
-	if err := admin.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+	servers, err := clickhouse.Servers(base)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := admin.Exec(ctx, "DROP DATABASE "+name+" SYNC"); err != nil {
-			t.Errorf("drop test database: %v", err)
+	for _, server := range servers {
+		admin := Connect(t, server)
+		if err := admin.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+			t.Fatal(err)
 		}
-	})
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := admin.Exec(ctx, "DROP DATABASE "+name+" SYNC"); err != nil {
+				t.Errorf("drop test database: %v", err)
+			}
+		})
+	}
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
@@ -48,11 +57,11 @@ func NewDatabase(t *testing.T) string {
 // Connect opens a connection that is closed when the test ends.
 func Connect(t *testing.T, url string) driver.Conn {
 	t.Helper()
-	options, err := clickhouse.ParseDSN(url)
+	options, err := clickhousego.ParseDSN(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := clickhouse.Open(options)
+	conn, err := clickhousego.Open(options)
 	if err != nil {
 		t.Fatal(err)
 	}

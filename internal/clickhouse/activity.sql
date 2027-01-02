@@ -12,4 +12,4 @@ ORDER BY (project_id, week, distinct_id)
 SETTINGS
     fsync_after_insert = 1, fsync_part_directory = 1,
     -- A repeated batch must always get here, in case only its events were stored before.
-    non_replicated_deduplication_window = 0
+    non_replicated_deduplication_window = 0, replicated_deduplication_window = 0

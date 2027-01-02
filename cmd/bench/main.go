@@ -190,6 +190,7 @@ func load(ctx context.Context, file string, args []string) error {
 	replace := flags.Bool("replace", false, "delete ALL existing events first")
 	keep := flags.Bool("keep", false, "the databases hold this dataset already: only work out its answers")
 	logins := flags.Bool("logins", false, "add logins, if they are not there yet, so that three in ten IDs belong to another ID's person")
+	direct := flags.Bool("direct", false, "store the events in ClickHouse only, for a dataset that is too large for Postgres")
 	flags.Parse(args)
 
 	progress := func(n int) { fmt.Printf("%d of %d events\n", n, *events) }
@@ -198,7 +199,7 @@ func load(ctx context.Context, file string, args []string) error {
 	if *keep {
 		d, err = bench.Loaded(ctx, os.Getenv("DATABASE_URL"), *seed, *events, *logins, progress)
 	} else {
-		d, err = bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *logins, *replace, progress)
+		d, err = bench.Load(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), *seed, *events, *logins, *replace, *direct, progress)
 	}
 	if errors.Is(err, bench.ErrNotEmpty) {
 		return fmt.Errorf("%w; to delete every event in it, add -replace", err)
@@ -206,6 +207,7 @@ func load(ctx context.Context, file string, args []string) error {
 	if err != nil {
 		return err
 	}
+	d.ClickHouseOnly = *direct
 	if *logins {
 		added, err := bench.AddLogins(ctx, os.Getenv("DATABASE_URL"), *seed, *events)
 		if err != nil {
@@ -241,7 +243,12 @@ func verify(ctx context.Context, file string) error {
 		return err
 	}
 	fmt.Printf("waited %.1f s until all events were in ClickHouse\n", took.Seconds())
-	if err := bench.CompareDatabases(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL")); err != nil {
+	if d.ClickHouseOnly {
+		err = bench.CompareCounts(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"), d.Events)
+	} else {
+		err = bench.CompareDatabases(ctx, os.Getenv("DATABASE_URL"), os.Getenv("CLICKHOUSE_URL"))
+	}
+	if err != nil {
 		return err
 	}
 	if err := bench.Verify(ctx, os.Getenv("SERVER_URL"), d.Checks); err != nil {

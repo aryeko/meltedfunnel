@@ -1,0 +1,19 @@
+activity	31296171	635.03 MiB
+events_v2	300959994	23.10 GiB
+person_links	899978	6.77 MiB
+== unique_users from events: 4185517174 234
+localhost:9000, queries: 100, QPS: 1.076, RPS: 90103510.052, MiB/s: 2398.728, result RPS: 13.991, result MiB/s: 0.000.
+50%		0.906 sec.	
+99%		1.045 sec.	
+== unique_users from activity: 4185517174 234
+localhost:9000, queries: 100, QPS: 7.399, RPS: 62488405.675, MiB/s: 1614.488, result RPS: 96.182, result MiB/s: 0.001.
+50%		0.132 sec.	
+99%		0.146 sec.	
+== retention from events: 111198059 2548
+localhost:9000, queries: 100, QPS: 0.521, RPS: 43606501.092, MiB/s: 1202.349, result RPS: 47.397, result MiB/s: 0.001.
+50%		1.902 sec.	
+99%		2.036 sec.	
+== retention from activity: 111198059 2548
+localhost:9000, queries: 100, QPS: 2.381, RPS: 20106862.745, MiB/s: 1662.213, result RPS: 216.639, result MiB/s: 0.003.
+50%		0.414 sec.	
+99%		0.433 sec.	

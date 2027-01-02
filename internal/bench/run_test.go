@@ -217,7 +217,7 @@ func TestTooFewQuerySamplesFail(t *testing.T) {
 func TestRunsAgainstTheServer(t *testing.T) {
 	ctx := t.Context()
 	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
-	dataset, err := Load(ctx, url, clickHouseURL, 1, 20_000, false, false, func(int) {})
+	dataset, err := Load(ctx, url, clickHouseURL, 1, 20_000, false, false, false, func(int) {})
 	if err != nil {
 		t.Fatal(err)
 	}

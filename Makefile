@@ -1,12 +1,15 @@
 DB_URL = postgres://meltedfunnel:meltedfunnel@127.0.0.1:5433/meltedfunnel
 CLICKHOUSE_URL = clickhouse://meltedfunnel:meltedfunnel@127.0.0.1:9001/meltedfunnel
 
+COPIES = docker compose -f compose.yaml -f compose.copies.yaml
+COPIES_URL = clickhouse://meltedfunnel:meltedfunnel@127.0.0.1:9001,127.0.0.1:9002/meltedfunnel
+
 EVENTS ?= 1000000
 SEED ?= 1
 export BENCH_USER := $(shell id -u):$(shell id -g)
 
 .DEFAULT_GOAL := help
-.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test cover e2e sdk check
+.PHONY: help demo up observe down web bench lab lab-compare lab-down load verify test cover test-copies e2e sdk check
 
 help: ## List these commands
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -29,7 +32,7 @@ web: ## Build the dashboard's pages and the browser SDK, for a server that runs 
 	cd web && npm ci && npm run build
 	cd sdk && npm ci && npm run build
 
-bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed or outage. See bench/README.md
+bench: ## Run a benchmark: RUN=ingest, batch, queries, mixed, outage or failover. See bench/README.md
 	EVENTS=$(EVENTS) SEED=$(SEED) REPLACE=$(REPLACE) LOGINS=$(LOGINS) bench/run.sh $(RUN)
 
 lab: ## Replay a step on this machine: STEP=0 to 5. See docs/lab.md
@@ -59,10 +62,16 @@ test: ## Run the tests, each in its own temporary database. ARGS goes to go test
 	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(CLICKHOUSE_URL) go test -count=1 -race $(ARGS) ./...
 
 COVER_MIN = 80
-cover: ## Run the tests, and fail if they run less than COVER_MIN % of the server's code
+cover: ## Run test and test-copies, and fail if they run less than COVER_MIN % of the server's code
 	$(MAKE) test ARGS="-coverpkg=./... -coverprofile=cover.out"
-	@grep -vE '/bench/|test/' cover.out > cover-server.out
+	$(MAKE) test-copies ARGS="-coverpkg=./... -covermode=atomic -coverprofile=cover-copies.out"
+	@(cat cover.out; tail -n +2 cover-copies.out) | grep -vE '/bench/|test/' > cover-server.out
 	@go tool cover -func=cover-server.out | awk '/^total:/ { print "The tests run " $$3 " of the server'"'"'s code. At least $(COVER_MIN)% is needed."; exit $$3 + 0 < $(COVER_MIN) }'
+
+test-copies: ## Run the tests of ClickHouse with two servers. Stops meltedfunnel's server first. ARGS as for test
+	$(COPIES) stop server
+	$(COPIES) up -d --wait postgres clickhouse clickhouse-2
+	TEST_DATABASE_URL=$(DB_URL) TEST_CLICKHOUSE_URL=$(COPIES_URL) go test -count=1 $(ARGS) ./internal/clickhouse ./internal/copier ./internal/query ./internal/bench
 
 e2e: ## Test the dashboard in a browser. Needs a server with DEMO_DATA=1 and the same ADMIN_PASSWORD
 	cd web && npm run e2e

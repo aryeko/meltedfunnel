@@ -56,7 +56,7 @@ func TestLoadWaitsForOldSnapshots(t *testing.T) {
 
 	loaded := make(chan error, 1)
 	go func() {
-		_, err := bench.Load(ctx, url, clickHouseURL, 1, 20_000, false, false, func(int) {})
+		_, err := bench.Load(ctx, url, clickHouseURL, 1, 20_000, false, false, false, func(int) {})
 		loaded <- err
 	}()
 	monitor, err := pgx.Connect(ctx, url)
@@ -96,7 +96,7 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	ctx := t.Context()
 	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
 	load := func(replace bool) (*bench.Dataset, error) {
-		return bench.Load(ctx, url, clickHouseURL, 1, 50_000, false, replace, func(int) {})
+		return bench.Load(ctx, url, clickHouseURL, 1, 50_000, false, replace, false, func(int) {})
 	}
 	dataset, err := load(false)
 	if err != nil {
@@ -195,8 +195,13 @@ func TestAnswersMatchTheServer(t *testing.T) {
 
 	// One missing event must be noticed, by the comparison and in the answers.
 	db := clickhousetest.Connect(t, clickHouseURL)
-	if err := db.Exec(ctx, `DELETE FROM events_v2 WHERE uuid = (SELECT min(uuid) FROM events_v2
-		WHERE project_id = $1 AND event = 'page_viewed')`, dataset.Checks[0].Project); err != nil {
+	var uuid string
+	if err := db.QueryRow(ctx, `SELECT toString(min(uuid)) FROM events_v2
+		WHERE project_id = $1 AND event = 'page_viewed'`, dataset.Checks[0].Project).Scan(&uuid); err != nil {
+		t.Fatal(err)
+	}
+	// Copied tables refuse a DELETE with a subquery.
+	if err := db.Exec(ctx, `DELETE FROM events_v2 WHERE uuid = toUUID($1)`, uuid); err != nil {
 		t.Fatal(err)
 	}
 	if err := bench.CompareDatabases(ctx, url, clickHouseURL); err == nil {
@@ -205,5 +210,59 @@ func TestAnswersMatchTheServer(t *testing.T) {
 	err = bench.Verify(ctx, server.URL, dataset.Checks)
 	if err == nil || !strings.Contains(err.Error(), "trend/90d/page_viewed") {
 		t.Errorf("a wrong count was not noticed: %v", err)
+	}
+}
+
+func TestLoadsIntoClickHouseOnly(t *testing.T) {
+	ctx := t.Context()
+	url, clickHouseURL := postgrestest.NewDatabase(t), clickhousetest.NewDatabase(t)
+	const events = 1<<20 + 1000 // more than one batch
+	var dataset *bench.Dataset
+	for _, replace := range []bool{false, true} { // the second load must not count as a repeat
+		var err error
+		if dataset, err = bench.Load(ctx, url, clickHouseURL, 1, events, true, replace, true, func(int) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := bench.AddLogins(ctx, url, 1, events); err != nil {
+		t.Fatal(err)
+	}
+	store, err := postgres.Open(ctx, url, 2, metrics.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	columns, err := clickhouse.Open(clickHouseURL, 4, metrics.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(columns.Close)
+	working, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&copier.Worker{From: store, To: columns, Metrics: metrics.New()}).Run(working)
+	}()
+	defer func() { stop(); <-done }()
+	if _, err := bench.WaitUntilCopied(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	if err := bench.CompareCounts(ctx, url, clickHouseURL, events); err != nil {
+		t.Error(err)
+	}
+	if err := bench.CompareCounts(ctx, url, clickHouseURL, events+1); err == nil {
+		t.Error("a missing event was not noticed")
+	}
+	keys, err := access.LoadKeys(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := query.NewHandler(&access.Access{Keys: keys}, store, columns, 4, 0)
+	mux := http.NewServeMux()
+	mux.Handle("POST "+query.Path, handler)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	if err := bench.Verify(ctx, server.URL, dataset.Checks); err != nil {
+		t.Error(err)
 	}
 }
