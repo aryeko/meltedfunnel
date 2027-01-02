@@ -25,8 +25,9 @@ export async function request<T>(method: string, path: string, body?: unknown, s
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1) + (/[.?!]$/.test(s) ? '' : '.');
 
 export interface List<T> { results: T[] }
-export interface Project { id: number; name: string; is_demo: boolean; api_token?: string }
-export interface Key { id: number; kind: 'write' | 'read'; name: string; hint: string; created_at: string; value?: string }
+export interface Project { id: number; name: string; is_demo: boolean; api_token?: string; events_from?: string }
+export interface Key { id: number; kind: 'write' | 'read' | 'delete'; name: string; hint: string; created_at: string; value?: string }
+export interface Deletion { id: number; status: 'pending' | 'hidden' | 'wiped'; distinct_ids: number; events: number; created_at: string }
 export interface Property { key: string; type: 'event'; operator: 'exact' | 'is_not'; value: string }
 export interface BoardFilters { date_from: string; date_to?: string; properties: Property[] }
 export interface Insight { id: number; name: string; query: unknown }

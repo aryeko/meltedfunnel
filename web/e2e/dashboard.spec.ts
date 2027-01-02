@@ -293,6 +293,44 @@ test('any ID finds the person', async ({ page, request }) => {
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Nobody has this ID nobody/at all?');
 });
 
+test('a deleted person is gone from the charts', async ({ page, request }) => {
+  const project = await demo(request);
+  const now = Date.now();
+  // the oldest login, so that no other test looks at the same person
+  const list = await (await request.post(`/api/projects/${project}/query/`, { data: { query: {
+    kind: 'EventsQuery', select: ['distinct_id'], event: '$identify', orderBy: ['timestamp ASC'], limit: 1, after: new Date(now - 30 * 7 * 864e5).toISOString(), before: new Date(now).toISOString(),
+  } } })).json();
+  const id = list.results[0][0];
+  await page.goto(`/p/${project}/people/${id}`);
+  const events = await page.locator('.mf-facts > div', { hasText: 'Events' }).locator('dd').textContent();
+  await page.getByRole('button', { name: 'Delete this person' }).click();
+  await expect(page.getByRole('dialog')).toContainText(`All ${events} events go, from all 2 IDs`);
+  await page.getByRole('button', { name: 'Delete person', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('This person is being deleted');
+  await page.getByRole('button', { name: 'See all deletions' }).click();
+  const latest = page.getByRole('table', { name: 'Requests to delete people' }).locator('tbody tr').first();
+  await expect(latest).toContainText('Gone from charts');
+  await expect(latest.locator('td').last()).toHaveText(events!);
+  await page.goto(`/p/${project}/people/${id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Nobody has this ID');
+});
+
+test('charts say since when events are kept', async ({ page, request }) => {
+  const project = await demo(request);
+  const first = new Date(Date.now() - 50 * 864e5).toISOString().slice(0, 10);
+  await page.route('**/api/projects/', async (route) => {
+    const answer = await (await route.fetch()).json();
+    for (const p of answer.results) p.events_from = first;
+    await route.fulfill({ json: answer });
+  });
+  await page.goto(`/p/${project}/explore`);
+  await expect(page.getByText(/^Events before .* are deleted, so comparisons/)).toBeVisible();
+  await choose(page, 'Dates', 'Last 12 weeks');
+  await expect(page.getByText(/^Events before .* are deleted, so charts/)).toBeVisible();
+  await choose(page, 'Dates', 'Last 7 days');
+  await expect(page.getByText(/^Events before/)).toBeHidden();
+});
+
 test('a key works until it is revoked', async ({ page, request }) => {
   const project = await demo(request);
   const name = `Key ${Date.now()}`;

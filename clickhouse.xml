@@ -4,7 +4,9 @@
     <mark_cache_size>536870912</mark_cache_size>
 
     <!-- ClickHouse logs its own work to tables, which costs CPU and disk. query_log and
-         part_log stay, because they show what a query read and how parts were merged. -->
+         part_log stay, because they show what a query read and how parts were merged. The text of
+         a query can hold the ID of a person who was deleted since, so it stays for a week. -->
+    <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
     <asynchronous_insert_log remove="1"/>
     <asynchronous_metric_log remove="1"/>
     <background_schedule_pool_log remove="1"/>

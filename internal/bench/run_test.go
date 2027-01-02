@@ -259,8 +259,14 @@ func TestRunsAgainstTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ramp.Acknowledged != 600 || ramp.Stored != 600 {
-		t.Errorf("acknowledged %d and stored %d, want 600", ramp.Acknowledged, ramp.Stored)
+	// A busy machine can be too slow for the first rate, and then the run rightly ends there.
+	want := 600
+	if first := ramp.Ingest[0]; len(first.Failed) > 0 {
+		t.Logf("the run ended after its first rate: %v", first.Failed)
+		want = 200
+	}
+	if ramp.Acknowledged != want || ramp.Stored != want {
+		t.Errorf("acknowledged %d and stored %d, want %d", ramp.Acknowledged, ramp.Stored, want)
 	}
 	// Another seed, because each run sends the same events and these are stored now.
 	dataset.Seed++

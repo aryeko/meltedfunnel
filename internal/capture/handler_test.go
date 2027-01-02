@@ -349,3 +349,24 @@ func TestAcceptsOtherSites(t *testing.T) {
 		}
 	}
 }
+
+// With a limit on how long events are kept, ok must not be the answer to one that is over it.
+func TestDropsEventsOverTheLimit(t *testing.T) {
+	e := setup(t)
+	e.handler.(*capture.Handler).KeepMonths = 2
+	from := postgres.FirstKept(time.Now(), 2)
+	event := func(id string, at time.Time) string {
+		return fmt.Sprintf(`{"event": "view", "uuid": %q, "distinct_id": "ann", "timestamp": %q, "properties": {}}`, id, at.Format(time.RFC3339))
+	}
+	r := httptest.NewRequest("POST", capture.Path, strings.NewReader(`{"created_at": "2026-12-26T12:00:00Z", "batch": [`+
+		event(id1, from.Add(-time.Second))+","+event(id2, from)+`]}`))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	e.handler.ServeHTTP(w, r)
+	want := `{"results":{"` + id1 + `":{"result":"drop","details":"event_too_old"},"` + id2 + `":{"result":"ok"}}}`
+	var got, wanted any
+	if json.Unmarshal(w.Body.Bytes(), &got) != nil || json.Unmarshal([]byte(want), &wanted) != nil || fmt.Sprint(got) != fmt.Sprint(wanted) {
+		t.Errorf("got %s, want %s", w.Body, want)
+	}
+}

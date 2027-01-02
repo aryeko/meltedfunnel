@@ -48,6 +48,9 @@ func NewHandler(a *access.Access, pg *postgres.Store, events *clickhouse.Store, 
 		cache: cache{keep: keep, answers: map[string]*answer{}}}
 }
 
+// Forget makes the next request for each chart ask the database again.
+func (h *Handler) Forget() { h.cache.clear() }
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	projectID, err := h.access.Reader(r)
 	if err != nil {

@@ -71,7 +71,42 @@ ALTER TABLE copy_state
     -- False until the logins from before links existed are applied.
     ADD COLUMN IF NOT EXISTS logins_linked boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS links_version bigint  NOT NULL DEFAULT 0, -- of the last change
-    ADD COLUMN IF NOT EXISTS links_sent    bigint  NOT NULL DEFAULT 0; -- ClickHouse has these
+    ADD COLUMN IF NOT EXISTS links_sent    bigint  NOT NULL DEFAULT 0, -- ClickHouse has these
+    -- How many copied events an unfinished deletion removes from ClickHouse, which can still
+    -- have some or all of them. See expire.go.
+    ADD COLUMN IF NOT EXISTS deleting      bigint,
+    ADD COLUMN IF NOT EXISTS events_from   date    NOT NULL DEFAULT '0001-01-01', -- older ones are deleted
+    -- When rows that were only hidden in ClickHouse were last removed from its files.
+    ADD COLUMN IF NOT EXISTS wiped_at      timestamptz NOT NULL DEFAULT now(),
+    -- Makes the hashes in deleted_ids useless without this database. Two UUIDs have 244 random bits.
+    ADD COLUMN IF NOT EXISTS deletion_key  bytea   NOT NULL
+        DEFAULT uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid());
+
+-- Requests to delete people. See deletions.go.
+CREATE TABLE IF NOT EXISTS deletions (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id   bigint      NOT NULL REFERENCES projects,
+    distinct_ids text[]      NOT NULL, -- empty once they have left all files
+    ids          integer     NOT NULL, -- how many there were
+    events       bigint      NOT NULL DEFAULT 0,
+    requested_at timestamptz NOT NULL DEFAULT now(),
+    started_at   timestamptz, -- from then on distinct_ids has all IDs of these people
+    copied_below xid8,        -- their events from earlier transactions are the ones to delete
+    hidden_at    timestamptz,
+    wiped_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS deletions_project ON deletions (project_id, id);
+CREATE INDEX IF NOT EXISTS deletions_waiting ON deletions (id) WHERE hidden_at IS NULL;
+
+-- The IDs of deleted people, so that events from before the deletion can be recognized.
+CREATE TABLE IF NOT EXISTS deleted_ids (
+    project_id bigint      NOT NULL,
+    id_hash    bytea       NOT NULL,
+    deleted_at timestamptz NOT NULL,
+    PRIMARY KEY (project_id, id_hash)
+);
+CREATE OR REPLACE FUNCTION deleted_id_hash(key bytea, project_id bigint, distinct_id text) RETURNS bytea
+    LANGUAGE sql STABLE RETURN sha256(key || int8send(project_id) || convert_to(distinct_id, 'UTF8'));
 
 -- Keys have their own table, so a project can have several and lose one. The two columns
 -- of projects stay for keys that the server creates by itself, and are copied here once:
@@ -84,7 +119,7 @@ ALTER TABLE projects
 CREATE TABLE IF NOT EXISTS project_keys (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project_id bigint      NOT NULL REFERENCES projects,
-    kind       text        NOT NULL CHECK (kind IN ('write', 'read')),
+    kind       text        NOT NULL CHECK (kind IN ('write', 'read', 'delete')),
     name       text        NOT NULL,
     key_hash   bytea       NOT NULL,
     hint       text        NOT NULL DEFAULT '', -- its last characters, to tell keys apart
@@ -92,6 +127,9 @@ CREATE TABLE IF NOT EXISTS project_keys (
     revoked_at timestamptz,
     UNIQUE (kind, key_hash)
 );
+ALTER TABLE project_keys
+    DROP CONSTRAINT IF EXISTS project_keys_kind_check,
+    ADD CONSTRAINT project_keys_kind_check CHECK (kind IN ('write', 'read', 'delete'));
 
 -- The login of the dashboard. There is one admin.
 CREATE TABLE IF NOT EXISTS admin (

@@ -62,9 +62,11 @@ services:
       # DB_PARAMS sets Postgres settings for the server's sessions, for diagnosis only.
       DATABASE_URL: postgres://meltedfunnel:meltedfunnel@postgres:5432/meltedfunnel${DB_PARAMS:+?$DB_PARAMS}
       CLICKHOUSE_URL: clickhouse://meltedfunnel:meltedfunnel@clickhouse:9000/meltedfunnel
-      # How many weeks Postgres keeps, with the current one. ClickHouse keeps all. 0 never
-      # drops one.
+      # How many weeks Postgres keeps, with the current one. 0 never drops one.
       KEEP_WEEKS: ${KEEP_WEEKS:-5}
+      # How many months are kept at all, besides the current one. Older events are deleted for
+      # good. 0 keeps everything.
+      KEEP_MONTHS: ${KEEP_MONTHS:-0}
       POOL_SIZE: ${POOL_SIZE:-16}
       # How many batches are written at once, the most events in one, and how long its
       # first event may wait for others.

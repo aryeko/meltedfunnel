@@ -30,6 +30,42 @@ proxy with HTTPS in front of port 8000. There is no backup tool yet, so back up 
 Postgres keeps the events of five weeks, then ClickHouse has the only copy. Set `KEEP_WEEKS`
 to change that, or to `0` to keep everything in both.
 
+### Delete old events
+
+By default, every event is kept. `KEEP_MONTHS=12` keeps the current month and the 12 before it. When a
+new month begins (in UTC), the oldest one is deleted for good, in all projects. The first start with a
+limit deletes everything that is older, so check the number, and make a backup if you may need those events.
+
+- The shortest limit is 2 months, and `KEEP_WEEKS` must be shorter than the limit.
+- An event that is already too old when it arrives is not stored. Its result is `drop` with
+  `event_too_old`.
+- An event that a wrong clock put in the future is as old as its arrival.
+- Weekly users and retention lose these months too. Someone's first signup is then the first one
+  that is kept.
+- Charts say from which day on events are kept, if their dates reach back further.
+- IDs that a login joined are forgotten once that person has no events left.
+
+### Delete a person
+
+Open the person in the dashboard, or use [the API](api.md#delete-a-person). Settings lists all
+deletions. They take turns with copying new events, so charts can be a little further behind while
+one runs. For later events of the same person, Postgres keeps a hash of each ID and the time of the
+deletion. If several servers run, one that did not do the deletion can show earlier answers for as
+long as `QUERY_CACHE` says.
+
+Deleting, also of old events, first only hides some rows. After 02:00 UTC, or when it next runs, the
+server deletes these people's events from Postgres, frees their space there, and writes ClickHouse's
+files again without them. It does this slowly, to leave room for queries, and a new deletion can
+wait for minutes meanwhile. Three things can stay on the disk for longer, where no query reaches
+them:
+
+- Freed space in Postgres, until new rows overwrite it. The files of a week are deleted once it is
+  older than `KEEP_WEEKS`.
+- Postgres's write-ahead log, until that is overwritten.
+- ClickHouse's log of queries, which can contain IDs, for about a week.
+
+### Memory for queries
+
 One query may use 1,500 MB of ClickHouse's memory. Over that it returns `422`. Set
 `QUERY_MEMORY_MB` to change it.
 
@@ -46,6 +82,14 @@ version, so make a backup of both databases first.
 ClickHouse, while it takes new events and answers queries. Weekly users and retention are as
 slow as before until its log says `weekly users and retention are fast from now on`. If it is
 stopped, it goes on with the next start.
+
+**From a version without `KEEP_MONTHS`:** ClickHouse now deletes its log of queries after a week. It
+sets the old log aside and never deletes it, so do that once:
+
+```bash
+docker compose exec clickhouse clickhouse-client -u meltedfunnel --password meltedfunnel \
+  -q 'DROP TABLE IF EXISTS system.query_log_0'
+```
 
 The upgrade notes for older versions are in the write-ups of [step 4](step-4/README.md#upgrading) and
 [step 5](step-5/README.md#upgrading). Step 4 also says what to do [when copying to ClickHouse

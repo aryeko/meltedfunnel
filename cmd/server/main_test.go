@@ -15,6 +15,7 @@ func TestRefusesWrongSettings(t *testing.T) {
 		{"BATCH_WAIT", "10"},
 		{"BATCH_WAIT", "-1ms"},
 		{"KEEP_WEEKS", "-1"},
+		{"KEEP_MONTHS", "1"},
 		{"QUERY_MEMORY_MB", "1.5"},
 		{"QUERY_CACHE", "-1m"},
 	} {
