@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aryeko/meltedfunnel/internal/backup"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
 	"github.com/aryeko/meltedfunnel/internal/metrics"
 	"github.com/aryeko/meltedfunnel/internal/people"
@@ -32,14 +33,20 @@ type Worker struct {
 	// How many months both databases keep, without the current one, or 0 for all.
 	KeepMonths int
 	Deleted    func() // called after people were deleted, or nil
+	// Backups is where backups go, or nil if none can be made. KeepBackups is how many nightly
+	// ones are kept. With 0, none are made at night.
+	Backups     *backup.Folder
+	KeepBackups int
 
 	nextDrop time.Time
 	// Held while files are rewritten: a DELETE would wait for that, and the next batch with it.
 	rewriting sync.Mutex
+	backups   backups
 }
 
 // Run copies until ctx ends. After any error it starts again where it was.
 func (w *Worker) Run(ctx context.Context) {
+	w.backups.init()
 	for ctx.Err() == nil {
 		err := w.work(ctx)
 		if ctx.Err() != nil {
@@ -89,7 +96,7 @@ func (w *Worker) work(ctx context.Context) error {
 	background, stop := context.WithCancel(ctx)
 	var running sync.WaitGroup
 	running.Go(func() { w.fillActivity(background) })
-	running.Go(func() { w.wipeAtNight(background, wiped) })
+	running.Go(func() { w.atNight(background, wiped) })
 	defer running.Wait()
 	defer stop()
 	b, err := source.Unfinished(ctx)
@@ -158,6 +165,9 @@ func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bo
 	}
 	if source.Upgrading() {
 		return more, w.finishUpgrade(ctx, source)
+	}
+	if !more {
+		w.freezeIfAsked(ctx, source)
 	}
 	if !w.rewriting.TryLock() {
 		return more, nil

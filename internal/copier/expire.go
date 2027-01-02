@@ -126,34 +126,42 @@ func (w *Worker) forgetPeople(ctx context.Context, source *postgres.CopySource) 
 	return w.resendLinks(ctx, source)
 }
 
-// wipeAtNight removes rows that were deleted during the day from ClickHouse's files, while
-// events are copied.
-func (w *Worker) wipeAtNight(ctx context.Context, last time.Time) {
+// atNight removes rows that were deleted during the day from ClickHouse's files, and then makes a
+// backup, while events are copied. In between, it makes the backups that someone asks for.
+func (w *Worker) atNight(ctx context.Context, wiped time.Time) {
+	w.startBackups(ctx)
+	defer w.stopBackups()
 	for ctx.Err() == nil {
 		now := time.Now()
-		if !wipeDue(now, last) {
-			wait(ctx, time.Minute)
-			continue
+		if wipeDue(now, wiped) {
+			if err := w.wipe(ctx); err == nil {
+				wiped = now
+			} else if ctx.Err() == nil {
+				slog.Error("removing deleted rows from the files failed, trying again soon", "error", err)
+			}
 		}
-		started, err := w.From.StartWiping(ctx)
-		if err == nil {
-			err = w.To.Wipe(ctx, func(rewrite func() error) error {
-				wait(ctx, wipePause)
-				w.rewriting.Lock()
-				defer w.rewriting.Unlock()
-				return rewrite()
-			})
+		// A backup would keep the rows that are only hidden, so it waits for that.
+		if !wipeDue(now, wiped) {
+			w.backUpAtNight(ctx, now)
 		}
-		if err == nil {
-			err = w.From.Wiped(ctx, started)
-		}
-		if err == nil {
-			last = now
-		} else if ctx.Err() == nil {
-			slog.Error("removing deleted rows from the files failed, trying again soon", "error", err)
-			wait(ctx, time.Minute)
-		}
+		w.backUpIfAsked(ctx, time.Minute)
 	}
+}
+
+func (w *Worker) wipe(ctx context.Context) error {
+	started, err := w.From.StartWiping(ctx)
+	if err != nil {
+		return err
+	}
+	if err := w.To.Wipe(ctx, func(rewrite func() error) error {
+		wait(ctx, wipePause)
+		w.rewriting.Lock()
+		defer w.rewriting.Unlock()
+		return rewrite()
+	}); err != nil {
+		return err
+	}
+	return w.From.Wiped(ctx, started)
 }
 
 // wipeDue reports whether wipeHour has passed since the last time.

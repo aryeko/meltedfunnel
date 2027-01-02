@@ -17,13 +17,49 @@ The server and both databases may use 4 CPUs each. If Docker has fewer, set `CPU
 
 **Before other people can reach it:** all ports are bound to `127.0.0.1`, and the database passwords and
 the first project's keys in [compose.yaml](../compose.yaml) are public. Change them, and put a
-proxy with HTTPS in front of port 8000. There is no backup tool yet, so back up both databases yourself.
+proxy with HTTPS in front of port 8000. Then turn on [backups](#backups).
 
 ## Demo data
 
 `DEMO_DATA=1` adds a project with the last 26 weeks of a small made-up app, once.
 `docker compose logs server` shows its ID, which is 2 on a new install, and its read key is
 `mf_demo_read_key`. Nothing else can be sent to it.
+
+## Backups
+
+`BACKUPS=7 docker compose up -d` makes a backup every night and keeps the last seven. It is off by
+default, because each one needs as much disk as ClickHouse uses. The first is made at once. To make one
+yourself, such as before an upgrade:
+
+```bash
+docker compose exec server /server backup
+```
+
+That one stays until you delete its folder. New events are accepted meanwhile.
+
+Backups go to the folder `backups` next to `compose.yaml`, or to `BACKUP_DIR`:
+
+```text
+backups/
+  deleted-people           hashes of the IDs of deleted people
+  2027-01-02T02-41-07/     when it was made, in UTC
+    clickhouse.zip         all events
+    postgres/              projects, keys, boards, logins and deletions
+    about.json             the number of events for each project and month
+```
+
+- **Copy the folder to another machine**, with a tool such as restic or rclone. Otherwise you lose the
+  backups with the disk. Always copy `deleted-people` too: a restore needs it to delete people
+  again who were deleted after the backup.
+- **Protect it like the server.** On Linux, only root and the user with ID 101 can read it. Backups are not encrypted and hold personal data. Keys and the
+  admin's password are only in there as hashes.
+- **Watch it.** If a backup fails, the log says why, and the server tries again after ten minutes. The
+  metric `mf_last_backup_timestamp_seconds` says when the newest one was made.
+- A backup whose name ends in `.unfinished` was interrupted. The next one removes it.
+- Nightly backups are made after 02:00 UTC, once deleted people have left ClickHouse's files. So a
+  deleted person is in none of them any more after as many nights as you keep.
+
+The command that restores a backup is not there yet. It comes before version 1.0.
 
 ## Storage and limits
 
@@ -34,7 +70,7 @@ to change that, or to `0` to keep everything in both.
 
 By default, every event is kept. `KEEP_MONTHS=12` keeps the current month and the 12 before it. When a
 new month begins (in UTC), the oldest one is deleted for good, in all projects. The first start with a
-limit deletes everything that is older, so check the number, and make a backup if you may need those events.
+limit deletes everything that is older, so check the number, and make a [backup](#backups) if you may need those events.
 
 - The shortest limit is 2 months, and `KEEP_WEEKS` must be shorter than the limit.
 - An event that is already too old when it arrives is not stored. Its result is `drop` with

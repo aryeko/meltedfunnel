@@ -52,6 +52,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: make demo
+      - run: docker compose exec -T server /server backup # as in a real install, with its users and folders
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: web
       - run: make e2e
