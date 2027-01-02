@@ -148,6 +148,11 @@ func TestRestores(t *testing.T) {
 				}
 			}
 			d.insert(t, now(login(second.ID, "zoe", "", 0), login(1, "fay", "anon-9", 0), login(1, "anon-9", "", 0)))
+			// Received in another order than they are stored: Kim's came first, so Lee's is refused.
+			kim, lee := now(login(1, "kim", "tablet", 0)), now(login(1, "lee", "tablet", 0))
+			kim[0].ReceivedAt = kim[0].ReceivedAt.Add(time.Second)
+			d.insert(t, kim)
+			d.insert(t, lee)
 			d.waitUntilCopied(t)
 			d.deletePerson(t, "dan")
 			d.deletePerson(t, "hal")

@@ -8,12 +8,17 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/aryeko/meltedfunnel/internal/backup"
 	"github.com/aryeko/meltedfunnel/internal/clickhouse"
+	"github.com/aryeko/meltedfunnel/internal/people"
 	"github.com/aryeko/meltedfunnel/internal/postgres"
 )
+
+// latest is how long before the last event the links in ClickHouse may not be complete.
+const latest = time.Minute
 
 // Restore is one restore.
 type Restore struct {
@@ -167,12 +172,26 @@ func (r *Restore) postgres(ctx context.Context, source *postgres.CopySource, b b
 	if t.Projects, err = r.ClickHouse.ProjectIDs(ctx); err != nil {
 		return err
 	}
-	if t.Logins, err = r.ClickHouse.LoginsSince(ctx, b.LoginsFrom, b.Logins); err != nil {
-		return err
-	}
 	last, err := r.ClickHouse.LastReceived(ctx)
 	if err != nil {
 		return err
+	}
+	if t.Links, err = r.ClickHouse.Links(ctx); err != nil {
+		return err
+	}
+	if t.Logins, err = r.ClickHouse.LoginsSince(ctx, b.LoginsFrom); err != nil {
+		return err
+	}
+	if !both {
+		if t.Latest, err = r.ClickHouse.LoginsSince(ctx, last.Add(-latest)); err != nil {
+			return err
+		}
+		// A login that was refused because its ID was someone else's must not get it now that this
+		// person is deleted.
+		t.Latest = slices.DeleteFunc(t.Latest, func(l people.Login) bool {
+			_, gone := deleted[backup.DeletedID{ProjectID: l.ProjectID, Hash: then.Hash(l.ProjectID, l.Other)}]
+			return gone
+		})
 	}
 	unknown, err := source.Restore(ctx, t)
 	if err != nil {

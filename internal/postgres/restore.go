@@ -3,10 +3,13 @@ package postgres
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +56,11 @@ func ReadCopied(table io.Reader) (c CopiedThen, err error) {
 		return c, errors.New("the backup's copy_state is incomplete")
 	}
 	return c, nil
+}
+
+// Hash makes the same hash of an ID as deleted_id_hash.
+func (c CopiedThen) Hash(projectID int64, id string) [32]byte {
+	return sha256.Sum256(append(binary.BigEndian.AppendUint64(slices.Clone(c.Key), uint64(projectID)), id...))
 }
 
 // RestoredEvents describes what ClickHouse has after it was restored.
@@ -114,7 +122,11 @@ type RestoredTables struct {
 	Projects []int64 // that have events in ClickHouse
 	// Deleted are the people who were deleted after the backup.
 	Deleted backup.DeletedPeople
-	Logins  []people.Login // that came after the backup, in order
+	// Links are those of ClickHouse, which had them from the lost database. Without any, those of
+	// the backup count.
+	Links []people.Link
+	// Logins came after the backup. ClickHouse may not have got the links of the latest ones.
+	Logins, Latest []people.Login
 }
 
 // Restore fills an empty database from a backup, to go with what ClickHouse has now. It returns the
@@ -155,7 +167,15 @@ func (c *CopySource) Restore(ctx context.Context, r RestoredTables) (unknown []i
 		if err := deleteLinksAgain(ctx, tx, r.Deleted); err != nil {
 			return fmt.Errorf("delete people again: %w", err)
 		}
-		if _, err := applyLogins(ctx, tx, r.Logins); err != nil {
+		if len(r.Links) > 0 {
+			if err := replaceLinks(ctx, tx, r.Links); err != nil {
+				return fmt.Errorf("restore links: %w", err)
+			}
+		}
+		if err := changeLinks(ctx, tx, r.Logins, (*people.People).MarkKnown); err != nil {
+			return err
+		}
+		if _, err := applyLogins(ctx, tx, r.Latest); err != nil {
 			return err
 		}
 		// Transaction numbers are those of this database now.
@@ -168,6 +188,31 @@ func (c *CopySource) Restore(ctx context.Context, r RestoredTables) (unknown []i
 		return err
 	})
 	return unknown, err
+}
+
+// replaceLinks replaces all links that lead to another ID. ClickHouse has only these, but whoever
+// has one is known: others only ever join a person who has logged in.
+func replaceLinks(ctx context.Context, tx pgx.Tx, links []people.Link) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM person_links WHERE person_id <> distinct_id`); err != nil {
+		return err
+	}
+	var version int64
+	if err := tx.QueryRow(ctx, `UPDATE copy_state SET links_version = links_version + 1 RETURNING links_version`).Scan(&version); err != nil {
+		return err
+	}
+	persons := map[people.ID]bool{}
+	for _, l := range links {
+		persons[people.ID{ProjectID: l.ProjectID, DistinctID: l.Person}] = true
+	}
+	for id := range persons {
+		links = append(links, people.Link{ID: id, Person: id.DistinctID, Known: true})
+	}
+	for some := range slices.Chunk(links, loginsAtOnce) {
+		if err := storeLinks(ctx, tx, some, version); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // load fills a table. A backup of an older version can lack columns, which get their defaults.

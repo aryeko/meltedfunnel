@@ -51,6 +51,10 @@ func (s *Store) Restore(ctx context.Context, path string, months []backup.MonthE
 	if _, err := r.inBackground(ctx, fmt.Sprintf("RESTORE %s FROM Disk('%s', '%s') ASYNC", strings.Join(tables, ", "), backupDisk, path)); err != nil {
 		return nil, err
 	}
+	// Postgres has the links. This is empty, for DeleteAgain.
+	if err := r.conn.Exec(ctx, linksSchema); err != nil {
+		return nil, err
+	}
 	got, err := r.months(ctx, "events_v2")
 	if err != nil {
 		return nil, err
@@ -112,13 +116,14 @@ func (s *Store) DeleteAgain(ctx context.Context, key []byte, deleted backup.Dele
 		return 0, err
 	}
 	// The same hash as deleted_id_hash in Postgres makes, as text: a String loses zeros at the end
-	// of a hash. The table activity can still have someone
+	// of a hash. The other tables can still have someone
 	// whose events are gone, if a deletion stopped halfway.
 	if err := s.conn.Exec(ctx, `INSERT INTO deleted_again
 		SELECT ids.project_id, ids.distinct_id, d.at FROM (
 			SELECT project_id, distinct_id,
 				hex(SHA256(concat(unhex($1), reverse(reinterpretAsFixedString(toInt64(project_id))), distinct_id))) AS hash
-			FROM (SELECT project_id, distinct_id FROM events_v2 UNION DISTINCT SELECT project_id, distinct_id FROM activity)
+			FROM (SELECT project_id, distinct_id FROM events_v2 UNION DISTINCT SELECT project_id, distinct_id FROM activity
+				UNION DISTINCT SELECT project_id, distinct_id FROM person_links)
 			WHERE project_id IN (SELECT project_id FROM deleted_hashes)
 		) AS ids JOIN deleted_hashes AS d ON d.project_id = ids.project_id AND d.hash = ids.hash`, fmt.Sprintf("%x", key)); err != nil {
 		return 0, fmt.Errorf("find deleted people: %w", err)
@@ -142,6 +147,8 @@ func (s *Store) DeleteAgain(ctx context.Context, key []byte, deleted backup.Dele
 		"DELETE FROM events_v2 WHERE " + old,
 		"DELETE FROM activity WHERE " + isDeleted,
 		"INSERT INTO activity (project_id, week, distinct_id, days, names)" + activitySQL + " WHERE " + isDeleted + " GROUP BY project_id, week, distinct_id",
+		// Who came back has events, and can have logged in again.
+		"DELETE FROM person_links WHERE " + isDeleted + " AND (project_id, person_id) NOT IN (SELECT project_id, distinct_id FROM events_v2 WHERE " + isDeleted + ")",
 	} {
 		if err := s.conn.Exec(ctx, sql); err != nil {
 			return 0, fmt.Errorf("delete people again: %w", err)
