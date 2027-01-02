@@ -18,9 +18,10 @@ const (
 	backupDatabase = "meltedfunnel"
 )
 
-// activity_filled is among them, or a restored server would fill the table activity again. It comes
-// before activity: a month that is filled between the two is then filled again, which is harmless.
-var backupTables = []string{"events_v2", "activity_filled", "activity", "person_links"}
+// The links are left out, because Postgres has them. activity_filled is among them, or a restored
+// server would fill the table activity again. It comes before activity: a month that is filled
+// between the two is then filled again, which is harmless.
+var backupTables = []string{"events_v2", "activity_filled", "activity"}
 
 // Freeze clones all tables as they are now into a database of their own. A clone shares the files
 // of its table, so this takes no time and no space. Nothing but FillActivity may write meanwhile.

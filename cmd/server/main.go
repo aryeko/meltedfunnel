@@ -30,15 +30,19 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 1 {
+		if err := run(); err != nil {
+			slog.Error("server stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	err := errors.New("usage: server, or server backup to ask the running server for a backup")
-	switch args := os.Args[1:]; {
-	case len(args) == 0:
-		err = run()
-	case len(args) == 1 && args[0] == "backup":
+	if args := os.Args[1:]; len(args) == 1 && args[0] == "backup" {
 		err = askForBackup(context.Background(), env("METRICS_ADDR", ":9464"))
 	}
 	if err != nil {
-		slog.Error("server stopped", "error", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }

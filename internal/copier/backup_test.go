@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -159,16 +160,16 @@ func TestBacksUpWhileEventsArrive(t *testing.T) {
 		if got != want {
 			t.Errorf("%s has the events %s, but Postgres says %s", name, got, want)
 		}
-		// Links are only in ClickHouse for IDs that are not a person's first.
+		// A batch's logins are applied in the same transaction that counts it.
 		columns, links := d.table(t, name, "person_links")
-		id, person, n := slices.Index(columns, "distinct_id"), slices.Index(columns, "person_id"), 0
+		id, n := slices.Index(columns, "distinct_id"), 0
 		for _, l := range links {
-			if l[id] != l[person] {
+			if strings.HasPrefix(l[id], "phone-") {
 				n++
 			}
 		}
-		if got := d.restored(t, db, name, "person_links", "uniqExact(project_id, distinct_id)"); got != strconv.Itoa(n) {
-			t.Errorf("%s has %s links in ClickHouse and %d in Postgres", name, got, n)
+		if got := d.restored(t, db, name, "events_v2", "countIf(event = '$identify' AND distinct_id = 'gil')"); got != strconv.Itoa(n) {
+			t.Errorf("%s has %s logins in ClickHouse, but Postgres has links for %d", name, got, n)
 		}
 	}
 	for _, table := range []string{"sessions", "events"} {

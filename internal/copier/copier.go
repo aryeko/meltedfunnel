@@ -166,9 +166,7 @@ func (w *Worker) step(ctx context.Context, source *postgres.CopySource) (more bo
 	if source.Upgrading() {
 		return more, w.finishUpgrade(ctx, source)
 	}
-	if !more {
-		w.freezeIfAsked(ctx, source)
-	}
+	w.freezeIfAsked(ctx, source) // also while more waits, or a long backlog would hold up backups
 	if !w.rewriting.TryLock() {
 		return more, nil
 	}
