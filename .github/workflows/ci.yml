@@ -61,6 +61,6 @@ jobs:
           docker compose down --volumes
           docker compose run --rm server restore "$(awk '/^Made/ { print $NF }' made)"
           docker compose up -d
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8000/
+          curl --fail --silent --show-error --output /dev/null --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8000/
       - if: failure()
         run: docker compose logs
